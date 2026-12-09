@@ -31,6 +31,10 @@ async function sendScan(code) {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ barcode: code }),
     });
+    if (r.status === 403) {
+      showBanner("unknown", "Scannen geht nur direkt am Pi – hier nur Anzeige");
+      return;
+    }
     await r.json();
     poll(true);
   } catch (err) {

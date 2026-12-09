@@ -31,7 +31,9 @@ class Config:
     verify_tls = env("EASYJOB_VERIFY_TLS", "1") not in ("0", "false", "no")
     data_dir = env("DATA_DIR", "/var/lib/quickscan")
     share_dir = env("SHARE_DIR", "/srv/quickscan")
-    bind = env("BIND", "127.0.0.1")
+    bind = env("BIND", "0.0.0.0")
+    # Scannen/Leeren nur vom Pi selbst; andere PCs dürfen die Liste nur ansehen
+    allow_remote_scan = env("ALLOW_REMOTE_SCAN", "0") in ("1", "true", "yes")
     port = int(env("PORT", "8080"))
     debounce_s = float(env("DEBOUNCE_SECONDS", "2"))
     cache_max_age_h = float(env("CACHE_MAX_AGE_HOURS", "24"))
@@ -163,6 +165,9 @@ def make_handler(app):
                                                             "application/octet-stream"))
 
         def do_POST(self):
+            if not app.cfg.allow_remote_scan and \
+                    self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+                return self._send(403, {"error": "nur vom Pi selbst erlaubt"})
             length = int(self.headers.get("Content-Length") or 0)
             try:
                 data = json.loads(self.rfile.read(length) or b"{}")

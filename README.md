@@ -82,21 +82,26 @@ Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich 
 `sudo nano /etc/quickscan/config.env`, danach `sudo systemctl restart quickscan`. Alle Optionen sind in der Datei erklärt, unter anderem:
 
 * `TITLE` – Überschrift auf dem Bildschirm
-* `BIND=0.0.0.0` – die Liste ist dann auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar
+* `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar, aber nur zum Ansehen. Scannen und Leeren geht nur am Pi selbst, außer man setzt `ALLOW_REMOTE_SCAN=1`. `127.0.0.1` heißt: nur am Pi.
 * `SCANNER_MODE=evdev` – der Dienst liest den Scanner direkt. Scans gehen dann auch nicht verloren, wenn das Browserfenster einmal den Fokus verliert. `SCANNER_LAYOUT` muss zum Layout des Scanners passen (`de`/`us`).
 * `EASYJOB_VERIFY_TLS=0` – bei `https` mit selbstsigniertem Zertifikat
 
 ## Fehlersuche
 
+**Zuerst immer:** `sudo /opt/quickscan/tools/diagnose.sh` ausführen. Das Skript zeigt Dienst, Webserver, easyjob-Verbindung, Desktop und Kiosk-Log auf einen Blick, das Passwort wird ausgeblendet.
+
 ```bash
+sudo ./install.sh                   # nach git pull einfach erneut ausführen, ist gefahrlos
 systemctl status quickscan          # läuft der Dienst?
 journalctl -u quickscan -f          # Log live (Login-Fehler, easyjob offline ...)
 curl -s http://127.0.0.1:8080/api/state | head -c 400
 ```
 
-* **„easyjob offline“ oben rechts:** Adresse/Port in der Konfiguration prüfen, z. B. mit `curl http://easyjob-server:8008/api.json/Common/GetGlobalWebSettings`. Steht im Log `invalid_grant`, stimmen Benutzer oder Passwort nicht.
-* **Alles „UNBEKANNT“:** prüfen, ob der Barcode in easyjob genau so hinterlegt ist, und ob das Tastaturlayout passt (siehe oben). Hat der easyjob-Benutzer zu wenig Rechte, findet er die Artikel ebenfalls nicht.
-* **Kein Vollbild nach dem Neustart:** Autostart liegt in `~/.config/autostart/quickscan-kiosk.desktop`. Zum Test `/opt/quickscan/kiosk/quickscan-kiosk.sh` im Terminal starten. Kiosk beenden mit `Alt+F4`.
+* **Webseite geht nicht:** Am Pi `http://127.0.0.1:8080` öffnen. Von einem anderen PC `http://<IP-des-Pi>:8080` öffnen, dafür muss `BIND=0.0.0.0` gesetzt sein.
+* **„easyjob offline“ oben rechts:** Adresse und Port in der Konfiguration prüfen, z. B. mit `curl http://easyjob-server:8008/api.json/Common/GetGlobalWebSettings`. Steht im Log `invalid_grant`, stimmen Benutzer oder Passwort nicht.
+* **Alles „UNBEKANNT“:** prüfen, ob der Barcode in easyjob genau so hinterlegt ist und ob das Tastaturlayout passt (siehe oben). Hat der easyjob-Benutzer zu wenig Rechte, findet er die Artikel ebenfalls nicht.
+* **Kein Vollbild nach dem Neustart:** Das Kiosk-Log `~/.cache/quickscan-kiosk.log` ansehen. Fehlt es, wurde der Autostart nie ausgeführt. Dann prüfen, ob der Pi automatisch in den Desktop startet (`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin). Zum Test lässt sich der Kiosk mit `/opt/quickscan/kiosk/quickscan-kiosk.sh &` im Terminal des Desktops starten.
+* **Kiosk beenden:** Der Browser startet nach dem Schließen automatisch neu. Zum Beenden mit `Strg+Alt+T` ein Terminal öffnen, oder per SSH: `pkill -f quickscan-kiosk; pkill chromium`.
 
 ## Ohne Pi testen
 
