@@ -1,0 +1,164 @@
+"use strict";
+// Quickscan display. The USB scanner types like a keyboard and ends each
+// code with Enter. We collect keystrokes on the whole page (no input field
+// needed) and send the code to the server, which toggles it on the list.
+
+const $ = (id) => document.getElementById(id);
+let version = -1, knownCodes = new Set(), browserScanner = true;
+let buf = "", bufTimer = null, bannerTimer = null;
+
+// ---------- scanner input ----------
+document.addEventListener("keydown", (e) => {
+  if (!browserScanner) return;
+  if (e.key === "Enter" || e.key === "Tab") {
+    e.preventDefault();
+    const code = buf.trim();
+    buf = "";
+    if (code) sendScan(code);
+    return;
+  }
+  if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    buf += e.key;
+    clearTimeout(bufTimer);
+    bufTimer = setTimeout(() => { buf = ""; }, 3000); // drop half-typed junk
+  }
+});
+
+async function sendScan(code) {
+  try {
+    const r = await fetch("/api/scan", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ barcode: code }),
+    });
+    await r.json();
+    poll(true);
+  } catch (err) {
+    showBanner("unknown", "Server nicht erreichbar – Scan nicht gespeichert: " + code);
+    beep([220, 180], 0.25);
+  }
+}
+
+// ---------- sound ----------
+let audio = null;
+function beep(freqs, dur) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    let t = audio.currentTime;
+    for (const f of freqs) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = f; o.type = "square"; g.gain.value = 0.08;
+      o.connect(g); g.connect(audio.destination);
+      o.start(t); o.stop(t + dur); t += dur + 0.03;
+    }
+  } catch (_) { /* no audio – fine */ }
+}
+
+// ---------- rendering ----------
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+const TAGS = { unknown: "UNBEKANNT", offline: "easyjob offline", pending: "lädt …", cached: "aus Cache" };
+
+function render(state) {
+  $("title").textContent = state.title;
+  document.title = state.title;
+  $("count").textContent = state.count;
+  const ej = $("ej");
+  ej.textContent = "easyjob " + state.easyjob;
+  ej.className = "ej " + state.easyjob;
+  browserScanner = state.browser_scanner;
+
+  const tbody = $("list");
+  const fresh = new Set(state.items.map((i) => i.barcode));
+  tbody.innerHTML = state.items.map((it) => {
+    const isNew = version >= 0 && !knownCodes.has(it.barcode);
+    const name = it.name || (it.status === "unknown" ? "Unbekannter Barcode" : "Artikelname wird geladen …");
+    const tag = TAGS[it.status] ? `<span class="tag ${it.status}">${TAGS[it.status]}</span>` : "";
+    return `<tr class="${isNew ? "new " : ""}${it.status}">
+      <td class="time">${esc(it.scanned_at.slice(11, 16))}</td>
+      <td class="name">${esc(name)}${tag}</td>
+      <td class="code">${esc(it.barcode)}</td></tr>`;
+  }).join("");
+  knownCodes = fresh;
+  $("empty").style.display = state.items.length ? "none" : "block";
+  trimToScreen(tbody, state.items.length);
+}
+
+function trimToScreen(tbody, total) {
+  const main = document.querySelector("main");
+  let hidden = 0;
+  while (tbody.rows.length > 1 && main.scrollHeight > main.clientHeight) {
+    tbody.deleteRow(-1); hidden++;
+  }
+  if (hidden) {
+    tbody.deleteRow(-1); hidden++;
+    const tr = tbody.insertRow(); tr.id = "more";
+    tr.innerHTML = `<td colspan="3">… und ${hidden} weitere (vollständig in der Datei auf der Freigabe)</td>`;
+  }
+}
+
+function showBanner(cls, text) {
+  const b = $("banner");
+  b.className = "banner " + cls;
+  b.textContent = text;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => {
+    b.className = "banner idle";
+    b.textContent = "Bereit – Artikel scannen (1× scannen = rein, 2× scannen = raus)";
+  }, 4000);
+}
+
+let lastEv = null; // {id, status, name} of the last event we showed
+
+function handleEvent(ev, firstLoad) {
+  if (!ev) return;
+  const prev = lastEv;
+  lastEv = { id: ev.id, status: ev.status, name: ev.name };
+  if (firstLoad) return;
+  const label = ev.name || ev.barcode;
+  const isNew = !prev || prev.id !== ev.id;
+
+  if (ev.type === "added") {
+    if (ev.status === "unknown" && (isNew || prev.status !== "unknown")) {
+      showBanner("unknown", "＋ Unbekannter Barcode: " + ev.barcode);
+      beep([330, 260], 0.18);
+    } else if (isNew) {
+      showBanner("added", "＋ REIN: " + label);
+      beep([880], 0.12);
+    } else if (ev.name && ev.name !== prev.name && $("banner").classList.contains("added")) {
+      $("banner").textContent = "＋ REIN: " + label; // name arrived from easyjob
+    }
+  } else if (isNew && ev.type === "removed") {
+    showBanner("removed", "－ RAUS: " + label);
+    beep([660, 440], 0.1);
+  } else if (isNew && ev.type === "cleared") {
+    showBanner("cleared", "Liste geleert und archiviert" + (ev.name ? " (" + ev.name + ")" : ""));
+    beep([523, 659, 784], 0.1);
+  }
+}
+
+let lastKey = null;
+async function poll(force) {
+  try {
+    const r = await fetch("/api/state", { cache: "no-store" });
+    const state = await r.json();
+    const ev = state.last_event;
+    const key = state.version + "|" + (ev ? ev.id + "|" + ev.status + "|" + ev.name : "");
+    if (force || key !== lastKey) {
+      handleEvent(ev, version < 0);
+      render(state);
+      version = state.version;
+      lastKey = key;
+    }
+  } catch (_) {
+    $("ej").textContent = "Server offline";
+    $("ej").className = "ej offline";
+  }
+}
+
+setInterval(() => poll(false), 700);
+setInterval(() => {
+  $("clock").textContent = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+}, 1000);
+poll(true);

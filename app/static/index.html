@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quickscan</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="title">Schnell-Entnahme Lager</h1>
+  <div class="meta">
+    <span id="count" class="count">0</span><span class="countlabel">Artikel</span>
+    <span id="ej" class="ej">easyjob …</span>
+    <span id="clock" class="clock"></span>
+  </div>
+</header>
+<div id="banner" class="banner idle">Bereit – Artikel scannen (1× scannen = rein, 2× scannen = raus)</div>
+<main>
+  <table>
+    <thead><tr><th class="c-time">Zeit</th><th>Artikel</th><th class="c-code">Barcode</th></tr></thead>
+    <tbody id="list"></tbody>
+  </table>
+  <div id="empty" class="empty">Liste ist leer</div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

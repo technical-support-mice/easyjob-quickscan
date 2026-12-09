@@ -1,0 +1,18 @@
+[Unit]
+Description=Quickscan Barcode-Liste (easyjob read-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=quickscan
+Group=quickscan
+SupplementaryGroups=input
+EnvironmentFile=/etc/quickscan/config.env
+WorkingDirectory=/opt/quickscan/app
+ExecStart=/usr/bin/python3 /opt/quickscan/app/quickscan.py
+Restart=always
+RestartSec=3
+UMask=0002
+
+[Install]
+WantedBy=multi-user.target

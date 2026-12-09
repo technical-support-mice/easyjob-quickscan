@@ -1,0 +1,37 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #111418; color: #e8eaed;
+  font-family: "DejaVu Sans", "Segoe UI", Arial, sans-serif; cursor: none; overflow: hidden; }
+header { display: flex; align-items: center; justify-content: space-between;
+  padding: 1.2vh 2vw; background: #1b2028; border-bottom: 2px solid #2b323d; }
+h1 { margin: 0; font-size: 3.6vh; font-weight: 600; }
+.meta { display: flex; align-items: baseline; gap: 1.2vw; font-size: 2.4vh; }
+.count { font-size: 5vh; font-weight: 700; color: #fff; }
+.countlabel { color: #9aa4b2; margin-right: 1.5vw; }
+.ej { padding: .3vh 1vw; border-radius: 99px; background: #3a414c; font-size: 2vh; }
+.ej.online { background: #1e5631; }
+.ej.offline { background: #7a2e1d; }
+.clock { color: #9aa4b2; font-variant-numeric: tabular-nums; }
+.banner { padding: 1.6vh 2vw; font-size: 3.4vh; font-weight: 600; transition: background .3s; }
+.banner.idle { background: #1b2028; color: #9aa4b2; font-weight: 400; font-size: 2.6vh; }
+.banner.added { background: #1e7a3c; }
+.banner.removed { background: #b5651d; }
+.banner.cleared { background: #2d5aa8; }
+.banner.unknown { background: #a32020; }
+main { height: calc(100% - 17vh); overflow: hidden; padding: 0 2vw; }
+table { width: 100%; border-collapse: collapse; font-size: 3.2vh; }
+th { text-align: left; color: #9aa4b2; font-weight: 400; font-size: 2vh;
+  padding: 1vh .6vw; border-bottom: 1px solid #2b323d; }
+td { padding: 1.1vh .6vw; border-bottom: 1px solid #222831; vertical-align: middle; }
+.c-time { width: 9vw; } .c-code { width: 22vw; }
+td.time { color: #9aa4b2; font-variant-numeric: tabular-nums; }
+td.code { color: #9aa4b2; font-family: "DejaVu Sans Mono", monospace; font-size: 2.6vh; }
+tr.new td { animation: flash 2.5s ease-out; }
+@keyframes flash { from { background: #2a6b3e; } to { background: transparent; } }
+.tag { display: inline-block; font-size: 1.9vh; padding: .2vh .6vw; margin-left: .8vw;
+  border-radius: 4px; vertical-align: middle; font-weight: 600; }
+.tag.unknown { background: #a32020; }
+.tag.offline, .tag.pending { background: #555d69; }
+.tag.cached { background: #6b5a1d; }
+tr.unknown td.name { color: #ff8a80; }
+.empty { text-align: center; color: #5f6876; font-size: 4vh; margin-top: 18vh; display: none; }
+#more { color: #9aa4b2; text-align: center; font-size: 2.4vh; }
