@@ -45,15 +45,23 @@ class H(BaseHTTPRequestHandler):
         q = urllib.parse.parse_qs(u.query)
         if u.path == "/api.json/Common/BarcodeSearch":
             code = q.get("id", [""])[0]
-            if code == "5005":  # device hit without caption -> details needed
-                return self._send(200, {"Id": 7, "eTable": 3, "Caption": "", "Additional": {}})
+            if code == "5005":  # device hit without IdStockType -> device details needed
+                return self._send(200, {"Id": 7, "eTable": 10, "Caption": "", "Additional": {}})
+            if code == "BT@si658":  # real-world device answer (eTable 10 + IdStockType)
+                return self._send(200, {"Id": 658, "eTable": 10,
+                                        "Caption": "1000113.00 #38 - 2150B1291 (@si658)",
+                                        "Additional": {"IdStockType": 117}})
             if code in ARTICLES:
                 return self._send(200, {"Id": 1, "eTable": 2, "Caption": ARTICLES[code],
                                         "Additional": {}})
-            return self._send(200, None)
+            # real easyjob: "not found" = Id 0 / eTable 0, Caption repeats the code
+            return self._send(200, {"Id": 0, "eTable": 0, "Caption": code, "Additional": {}})
         if u.path == "/api.json/devices/details" and q.get("id") == ["7"]:
             return self._send(200, {"ID": 7, "IdStockItem": 7, "StockType": {"ID": 9, "IdStockType": 9},
                                     "Barcode": "5005", "Owner": {"Name": "Firma"}})
+        if u.path.rstrip("/") == "/api.json/Items/Details" and q.get("id") == ["117"]:
+            return self._send(200, {"ID": 117, "IdStockType": 117, "Number": "1000113.00",
+                                    "Caption": "Shure ULXD4 Funkempfänger"})
         if u.path.rstrip("/") == "/api.json/Items/Details" and q.get("id") == ["9"]:
             return self._send(200, {"ID": 9, "IdStockType": 9, "Number": "1009", "Caption": "LED-Par 64"})
         if u.path.rstrip("/") == "/api.json/Items/List":

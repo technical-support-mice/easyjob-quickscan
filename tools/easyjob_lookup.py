@@ -11,7 +11,7 @@ import urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "app"))
-from easyjob import EasyjobClient  # noqa: E402
+from easyjob import EasyjobClient, real_hits  # noqa: E402
 
 CONF = "/etc/quickscan/config.env"
 SETTINGS = "/var/lib/quickscan/settings.json"
@@ -59,6 +59,22 @@ def show(client, title, path, params):
     return None
 
 
+def details(client, data, code):
+    """Show the read-only detail answers Quickscan uses to get the article name."""
+    hits = real_hits(data, code)
+    if not hits:
+        print("(kein echter Treffer: Id 0 bedeutet bei easyjob „nicht gefunden“)")
+    for h in hits[:2]:
+        add = h.get("Additional") if isinstance(h.get("Additional"), dict) else {}
+        hid, etable, id_st = h.get("Id", h.get("ID")), h.get("eTable"), add.get("IdStockType")
+        if etable == 10:
+            dev = show(client, f"Gerätedetails (eTable 10, Id {hid})", "/api.json/devices/details", {"id": hid})
+            if not id_st and isinstance(dev, dict) and isinstance(dev.get("StockType"), dict):
+                id_st = dev["StockType"].get("IdStockType") or dev["StockType"].get("ID")
+        if id_st:
+            show(client, f"Artikeldetails (IdStockType {id_st})", "/api.json/Items/Details/", {"id": id_st})
+
+
 def main(codes):
     cfg = load()
     c = EasyjobClient(cfg["url"], cfg["user"], cfg["password"], cfg["verify"], timeout=8)
@@ -74,16 +90,20 @@ def main(codes):
         translate = None
     for code in codes:
         print(f"\n================ Barcode {code!r} ================")
-        show(c, "BarcodeSearch", "/api.json/Common/BarcodeSearch", {"id": code})
+        data = show(c, "BarcodeSearch", "/api.json/Common/BarcodeSearch", {"id": code})
+        details(c, data, code)
         if translate:
             other = "us" if cfg["layout"] == "de" else "de"
             alt = translate(code, cfg["layout"], other)
             if alt != code:
-                show(c, f"BarcodeSearch mit anderem Tastaturlayout ({other}): {alt!r}",
-                     "/api.json/Common/BarcodeSearch", {"id": alt})
+                data = show(c, f"BarcodeSearch mit anderem Tastaturlayout ({other}): {alt!r}",
+                            "/api.json/Common/BarcodeSearch", {"id": alt})
+                details(c, data, alt)
+                st2, name2 = c.lookup(alt)
+                print(f"\n=> mit Layout {other}: {st2}  {name2 or ''}")
         show(c, "Artikelsuche", "/api.json/Items/List/", {"searchtext": code, "type": "view", "style": "List"})
         status, name = c.lookup(code)
-        print(f"\n=> Ergebnis wie in Quickscan: {status}  {name or ''}")
+        print(f"\n=> Ergebnis für {code!r}: {status}  {name or ''}")
 
 
 if __name__ == "__main__":

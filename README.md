@@ -22,12 +22,18 @@ Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie
 1. Prüfen, ob der **easyjob WebApi-Dienst** läuft. Im Browser `http://<easyjob-server>:8008/api.json/Common/GetGlobalWebSettings` öffnen. Kommt JSON zurück, ist die WebApi erreichbar.
 2. In easyjob einen Benutzer anlegen, z. B. `quickscan`, der nur Artikel und Geräte **lesen** darf.
 
-Der Pi macht ausschließlich diese zwei Aufrufe:
+Der Pi macht ausschließlich Lese-Aufrufe:
 
 ```
 POST /token                                   (Anmeldung, liefert Bearer-Token)
-GET  /api.json/Common/BarcodeSearch?id=<Code> (Name zum Barcode)
+GET  /api.json/Common/BarcodeSearch?id=<Code> (was ist dieser Barcode?)
+GET  /api.json/Items/Details/?id=<IdStockType> (Artikelname bei Geräten)
+GET  /api.json/devices/details?id=<Id>        (nur falls IdStockType fehlt)
+GET  /api.json/Items/List/?searchtext=<Code>   (Ersatzsuche nach Artikelnummer)
+GET  /api.json/Common/GetWebSettings          (Verbindungsprüfung für die LED)
 ```
+
+Hinweis zu den Antworten: Bei „nicht gefunden“ antwortet easyjob mit `Id 0` und wiederholt den Code als Caption. Bei einem Gerät (`eTable 10`) enthält die Caption Inventar- und Seriennummer. Den Artikelnamen holt Quickscan deshalb über `Additional.IdStockType` aus den Artikeldetails.
 
 ## Installation auf dem Pi
 

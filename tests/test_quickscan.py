@@ -116,6 +116,19 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(items["ART-77"]["name"], "Kabeltrommel 50 m")
         self.assertEqual(items["ART-7"]["status"], "unknown")
 
+    def test_real_device_answer_and_layout(self):
+        # exactly what the real scanner/easyjob produced: US scanner, Pi on de
+        self.scan('BT"si658')
+        end = time.time() + 5
+        while time.time() < end and "BT@si658" not in self.items_settled():
+            time.sleep(0.2)
+        items = self.items_settled()
+        self.assertEqual(items["BT@si658"]["name"], "Shure ULXD4 Funkempfänger")
+        self.assertEqual(items["BT@si658"]["status"], "ok")
+        # an unknown code (Id 0 echo) must stay unknown, never show the code as name
+        self.scan("NOPE-1")
+        self.assertEqual(self.items_settled()["NOPE-1"]["status"], "unknown")
+
     def test_layout_mismatch_corrected(self):
         # scanner on US layout, Pi decodes German: '@si1' arrives as '"si1'
         self.scan('"si1')

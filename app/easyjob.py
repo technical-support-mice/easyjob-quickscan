@@ -103,9 +103,7 @@ class EasyjobClient:
         with self._lock:
             try:
                 data = self._authed_get("/api.json/Common/BarcodeSearch", {"id": barcode})
-                name = _extract_caption(data)
-                if not name:
-                    name = self._name_from_ids(data)
+                name = self._name_from_search(data, barcode)
                 if not name:
                     name = self._name_from_item_search(barcode)
                 self.online = True
@@ -120,27 +118,51 @@ class EasyjobClient:
                 self.online = False
                 return OFFLINE, None
 
-    def _name_from_ids(self, data):
-        """BarcodeSearch found something but without a usable caption:
-        fetch the name via the device/item details (read-only)."""
-        for hit in _find_dicts(data)[:3]:
-            hid = hit.get("Id", hit.get("ID", hit.get("id")))
-            if hid in (None, ""):
-                continue
-            try:
-                dev = self._authed_get("/api.json/devices/details", {"id": hid})
-                st = (dev or {}).get("StockType") or {}
-                id_st = st.get("IdStockType") or st.get("ID") if isinstance(st, dict) else None
-                name = _extract_caption(dev)
-                if not name and id_st:
-                    name = _extract_caption(self._authed_get("/api.json/Items/Details/", {"id": id_st}))
-                if not name:
-                    name = _extract_caption(self._authed_get("/api.json/Items/Details/", {"id": hid}))
+    def _name_from_search(self, data, barcode):
+        """Article name from a BarcodeSearch answer.
+
+        Real answers (easyjob):
+          no hit : {"Id": 0, "eTable": 0, "Caption": "<the code>", ...}
+          device : {"Id": 658, "eTable": 10, "Caption": "1000113.00 #38 - 2150B1291 (@si658)",
+                    "Additional": {"IdStockType": 117}}   -> name = Items/Details(117).Caption
+          article: {"Id": 1, "eTable": 2, "Caption": "..."}
+        """
+        for hit in real_hits(data, barcode):
+            add = hit.get("Additional") if isinstance(hit.get("Additional"), dict) else {}
+            id_st = add.get("IdStockType") or add.get("IdStocktype")
+            etable = hit.get("eTable")
+            hid = hit.get("Id", hit.get("ID"))
+            if not id_st and etable == 10:  # device without IdStockType -> device details
+                dev = self._get_quiet("/api.json/devices/details", {"id": hid})
+                st = (dev or {}).get("StockType") if isinstance(dev, dict) else None
+                if isinstance(st, dict):
+                    id_st = st.get("IdStockType") or st.get("ID")
+            if id_st:
+                item = self._get_quiet("/api.json/Items/Details/", {"id": id_st})
+                name = _extract_caption(item)
                 if name:
                     return name
-            except urllib.error.HTTPError:
+            if etable == 10 and not id_st:
                 continue
+            cap = _extract_caption(hit)
+            if cap and cap != barcode:
+                return cap
+            if id_st is None and etable in (None, 2):  # article without caption in the hit
+                name = _extract_caption(self._get_quiet("/api.json/Items/Details/", {"id": hid}))
+                if name:
+                    return name
+        # last resort for a device: its own caption (number/serial) is better than nothing
+        for hit in real_hits(data, barcode):
+            cap = _extract_caption(hit)
+            if cap and cap != barcode:
+                return cap
         return None
+
+    def _get_quiet(self, path, params):
+        try:
+            return self._authed_get(path, params)
+        except urllib.error.HTTPError:
+            return None
 
     def _name_from_item_search(self, barcode):
         """Fallback: article search; only an exact match on number/barcode counts."""
@@ -252,6 +274,18 @@ def _extract_caption(data):
             if isinstance(v, str) and v.strip():
                 return v.strip()
     return None
+
+
+def real_hits(data, barcode=""):
+    """Result objects that are real hits. easyjob answers 'not found' with
+    Id 0 / eTable 0 and simply repeats the searched code as Caption."""
+    out = []
+    for h in _hits(data):
+        hid = h.get("Id", h.get("ID", h.get("id")))
+        if hid in (0, "0") and h.get("eTable") in (0, "0", None):
+            continue
+        out.append(h)
+    return out
 
 
 def short_json(data, limit=400):

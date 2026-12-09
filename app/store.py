@@ -41,9 +41,24 @@ class Store:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, action TEXT,
                 barcode TEXT, name TEXT);
         """)
+        self.db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
+        self._migrate_cache()
         self.db.commit()
         self.version = 1
         self.write_csv()
+
+    CACHE_VERSION = "2"
+
+    def _migrate_cache(self):
+        """Cache format 2: earlier versions stored easyjob's 'not found' echo (the
+        code itself) as article name. Drop the old cache once and look names up again."""
+        row = self.db.execute("SELECT value FROM meta WHERE key='cache_version'").fetchone()
+        if row and row[0] == self.CACHE_VERSION:
+            return
+        self.db.execute("DELETE FROM cache")
+        self.db.execute("UPDATE items SET status='pending' WHERE status IN ('ok','cached')")
+        self.db.execute("UPDATE items SET name=NULL WHERE name=barcode")
+        self.db.execute("INSERT OR REPLACE INTO meta VALUES('cache_version', ?)", (self.CACHE_VERSION,))
 
     # ---- list -------------------------------------------------------------
     def items(self):
