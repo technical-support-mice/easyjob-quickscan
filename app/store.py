@@ -83,6 +83,23 @@ class Store:
             if cur.rowcount:
                 self._changed()
 
+    def rename(self, old, new):
+        """Correct a barcode on the list (e.g. after a keyboard-layout fix)."""
+        with self.lock:
+            if old == new:
+                return
+            if self.has(new):
+                self.db.execute("DELETE FROM items WHERE barcode=?", (old,))
+            else:
+                self.db.execute("UPDATE items SET barcode=? WHERE barcode=?", (new, old))
+            self._log("korrigiert", new, f"vorher {old}")
+            self._changed()
+
+    def by_status(self, *statuses):
+        with self.lock:
+            q = "SELECT barcode FROM items WHERE status IN (%s)" % ",".join("?" * len(statuses))
+            return [r[0] for r in self.db.execute(q, statuses)]
+
     def pending(self):
         with self.lock:
             return [r[0] for r in self.db.execute(

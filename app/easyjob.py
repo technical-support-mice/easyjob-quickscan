@@ -79,35 +79,85 @@ class EasyjobClient:
             raw = r.read().decode("utf-8").strip()
         return json.loads(raw) if raw else None
 
+    def _authed_get(self, path, params):
+        """GET with automatic (re)login. Returns parsed JSON, or None for 400/404.
+        Caller holds self._lock."""
+        for attempt in (1, 2):
+            if not self._token:
+                self._login()  # errors here = no connection, never "unknown"
+            try:
+                return self._get(path, params)
+            except urllib.error.HTTPError as e:
+                if e.code == 401 and attempt == 1:
+                    self._token = None  # expired -> log in again
+                    continue
+                if e.code in (400, 404):
+                    return None
+                raise
+        return None
+
     def lookup(self, barcode):
-        """Return (status, name). status is OK, UNKNOWN or OFFLINE."""
+        """Return (status, name). status is OK, UNKNOWN or OFFLINE. Only GET requests."""
         if not self.configured:
             return OFFLINE, None
         with self._lock:
             try:
-                for attempt in (1, 2):
-                    if not self._token:
-                        self._login()  # errors here = no connection, never "unknown"
-                    try:
-                        data = self._get("/api.json/Common/BarcodeSearch", {"id": barcode})
-                        break
-                    except urllib.error.HTTPError as e:
-                        if e.code == 401 and attempt == 1:
-                            self._token = None  # expired -> log in again
-                            continue
-                        if e.code in (400, 404):
-                            self.online = True
-                            return UNKNOWN, None
-                        raise
-                self.online = True
+                data = self._authed_get("/api.json/Common/BarcodeSearch", {"id": barcode})
                 name = _extract_caption(data)
-                return (OK, name) if name else (UNKNOWN, None)
+                if not name:
+                    name = self._name_from_ids(data)
+                if not name:
+                    name = self._name_from_item_search(barcode)
+                self.online = True
+                if name:
+                    return OK, name
+                log.info("easyjob: kein Artikel zu Barcode %r. BarcodeSearch-Antwort: %s",
+                         barcode, short_json(data))
+                return UNKNOWN, None
             except Exception as e:  # network down, 5xx, bad login, ...
                 if self.online is not False:
                     log.warning("easyjob nicht erreichbar: %s", e)
                 self.online = False
                 return OFFLINE, None
 
+    def _name_from_ids(self, data):
+        """BarcodeSearch found something but without a usable caption:
+        fetch the name via the device/item details (read-only)."""
+        for hit in _find_dicts(data)[:3]:
+            hid = hit.get("Id", hit.get("ID", hit.get("id")))
+            if hid in (None, ""):
+                continue
+            try:
+                dev = self._authed_get("/api.json/devices/details", {"id": hid})
+                st = (dev or {}).get("StockType") or {}
+                id_st = st.get("IdStockType") or st.get("ID") if isinstance(st, dict) else None
+                name = _extract_caption(dev)
+                if not name and id_st:
+                    name = _extract_caption(self._authed_get("/api.json/Items/Details/", {"id": id_st}))
+                if not name:
+                    name = _extract_caption(self._authed_get("/api.json/Items/Details/", {"id": hid}))
+                if name:
+                    return name
+            except urllib.error.HTTPError:
+                continue
+        return None
+
+    def _name_from_item_search(self, barcode):
+        """Fallback: article search; only an exact match on number/barcode counts."""
+        try:
+            res = self._authed_get("/api.json/Items/List/",
+                                   {"searchtext": barcode, "type": "view", "style": "List"})
+        except urllib.error.HTTPError:
+            return None
+        want = barcode.strip().lower()
+        for item in _find_dicts(res):
+            for key in ("Number", "CustomNumber", "Barcode", "InventoryNumber", "Inventorynumber"):
+                v = item.get(key)
+                if v is not None and str(v).strip().lower() == want:
+                    c = item.get("Caption") or item.get("caption")
+                    if isinstance(c, str) and c.strip():
+                        return c.strip()
+        return None
 
     def ping(self):
         """Keep the online status fresh (status LED). Reuses the token, so no new
@@ -167,23 +217,46 @@ def check_connection(client, barcode=""):
     return True, msgs
 
 
+_CAPTION_KEYS = ("Caption", "caption", "Name", "name", "DisplayName", "displayName")
+_WRAPPERS = ("Data", "data", "Result", "result", "Items", "items", "Value", "value",
+             "List", "list", "Rows", "rows")
+
+
+def _hits(data, depth=0):
+    """The result objects of an answer: the object itself, list entries, or the
+    content of a wrapper like {"Data": [...]} – never arbitrary nested objects."""
+    if depth > 3 or data is None:
+        return []
+    if isinstance(data, list):
+        out = []
+        for x in data:
+            out.extend(_hits(x, depth + 1))
+        return out
+    if isinstance(data, dict):
+        for w in _WRAPPERS:
+            if w in data and isinstance(data[w], (list, dict)):
+                return _hits(data[w], depth + 1)
+        return [data]
+    return []
+
+
+_find_dicts = _hits
+
+
 def _extract_caption(data):
     """BarcodeSearch answers e.g. {"Id":1,"eTable":2,"Caption":"...","Additional":{}}.
-    Be tolerant: accept a list, or a wrapper object."""
-    if data is None:
-        return None
-    if isinstance(data, list):
-        for entry in data:
-            c = _extract_caption(entry)
-            if c:
-                return c
-        return None
-    if isinstance(data, dict):
-        for key in ("Caption", "caption", "Name", "name"):
-            v = data.get(key)
+    Tolerant to lists, wrapper objects and other key names."""
+    for d in _hits(data):
+        for key in _CAPTION_KEYS:
+            v = d.get(key)
             if isinstance(v, str) and v.strip():
                 return v.strip()
-        for key in ("Data", "data", "Result", "result", "Items", "items"):
-            if key in data:
-                return _extract_caption(data[key])
     return None
+
+
+def short_json(data, limit=400):
+    try:
+        txt = json.dumps(data, ensure_ascii=False)
+    except (TypeError, ValueError):
+        txt = repr(data)
+    return txt if len(txt) <= limit else txt[:limit] + " …"

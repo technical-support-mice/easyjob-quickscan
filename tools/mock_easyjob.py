@@ -42,12 +42,25 @@ class H(BaseHTTPRequestHandler):
             return self._send(401, {"Message": "Authorization has been denied"})
         if u.path == "/api.json/Common/GetWebSettings":
             return self._send(200, {"Rights": []})
+        q = urllib.parse.parse_qs(u.query)
         if u.path == "/api.json/Common/BarcodeSearch":
-            code = urllib.parse.parse_qs(u.query).get("id", [""])[0]
+            code = q.get("id", [""])[0]
+            if code == "5005":  # device hit without caption -> details needed
+                return self._send(200, {"Id": 7, "eTable": 3, "Caption": "", "Additional": {}})
             if code in ARTICLES:
                 return self._send(200, {"Id": 1, "eTable": 2, "Caption": ARTICLES[code],
                                         "Additional": {}})
             return self._send(200, None)
+        if u.path == "/api.json/devices/details" and q.get("id") == ["7"]:
+            return self._send(200, {"ID": 7, "IdStockItem": 7, "StockType": {"ID": 9, "IdStockType": 9},
+                                    "Barcode": "5005", "Owner": {"Name": "Firma"}})
+        if u.path.rstrip("/") == "/api.json/Items/Details" and q.get("id") == ["9"]:
+            return self._send(200, {"ID": 9, "IdStockType": 9, "Number": "1009", "Caption": "LED-Par 64"})
+        if u.path.rstrip("/") == "/api.json/Items/List":
+            text = q.get("searchtext", [""])[0]
+            items = [{"IdStockType": 12, "Number": "ART-77", "Caption": "Kabeltrommel 50 m"},
+                     {"IdStockType": 13, "Number": "ART-778", "Caption": "Kabeltrommel 25 m"}]
+            return self._send(200, [i for i in items if text.lower() in i["Number"].lower()])
         self._send(404, {})
 
 

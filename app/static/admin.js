@@ -37,6 +37,10 @@ async function loadScanner() {
     ? st.devices.map((d) => "• " + esc(d)).join("<br>")
     : '<span class="err">Kein Scanner bzw. keine Tastatur erkannt.</span>';
   if (st.error) dev += `<br><span class="err">${esc(st.error)}</span>`;
+  if (st.layout_note) {
+    dev += `<br><span class="ok">${esc(st.layout_note)}</span>`;
+    $("scanner_layout").value = st.layout;
+  }
   if (st.browser_fallback) dev += '<br><span class="warn">Direktes Lesen geht gerade nicht – es wird ersatzweise das Browserfenster benutzt.</span>';
   $("scanDevices").innerHTML = dev;
   $("scanRecent").innerHTML = st.recent.length ? st.recent.map((e) => `<tr>

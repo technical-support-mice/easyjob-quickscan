@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""easyjob-Abfrage testen: zeigt die rohe Antwort für einen oder mehrere Barcodes.
+Nur Lese-Abfragen (GET), Passwörter und Token werden nicht ausgegeben.
+
+  sudo python3 /opt/quickscan/tools/easyjob_lookup.py <barcode> [weitere ...]
+"""
+import json
+import os
+import sys
+import urllib.error
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "app"))
+from easyjob import EasyjobClient  # noqa: E402
+
+CONF = "/etc/quickscan/config.env"
+SETTINGS = "/var/lib/quickscan/settings.json"
+
+
+def load():
+    vals = {}
+    try:
+        for line in open(CONF, encoding="utf-8"):
+            line = line.rstrip("\r\n")
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v
+    except OSError as e:
+        sys.exit(f"{CONF} nicht lesbar ({e}) – bitte mit sudo starten.")
+    cfg = {"url": vals.get("EASYJOB_URL", ""), "user": vals.get("EASYJOB_USER", ""),
+           "password": vals.get("EASYJOB_PASSWORD", ""),
+           "verify": vals.get("EASYJOB_VERIFY_TLS", "1") not in ("0", "false", "no")}
+    try:
+        s = json.load(open(SETTINGS, encoding="utf-8"))
+        cfg["url"] = s.get("easyjob_url", cfg["url"])
+        cfg["user"] = s.get("easyjob_user", cfg["user"])
+        cfg["password"] = s.get("easyjob_password") or cfg["password"]
+        if "easyjob_verify_tls" in s:
+            cfg["verify"] = bool(s["easyjob_verify_tls"])
+        cfg["layout"] = s.get("scanner_layout", vals.get("SCANNER_LAYOUT", "de"))
+    except (OSError, ValueError):
+        cfg["layout"] = vals.get("SCANNER_LAYOUT", "de")
+    return cfg
+
+
+def show(client, title, path, params):
+    print(f"\n--- {title}\nGET {path}?{'&'.join(f'{k}={v}' for k, v in params.items())}")
+    try:
+        data = client._get(path, params)
+        txt = json.dumps(data, ensure_ascii=False, indent=1)
+        print("HTTP 200")
+        print(txt if len(txt) < 2500 else txt[:2500] + "\n… (gekürzt)")
+        return data
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")[:500]
+        print(f"HTTP {e.code}: {body}")
+    except Exception as e:
+        print(f"Fehler: {e}")
+    return None
+
+
+def main(codes):
+    cfg = load()
+    c = EasyjobClient(cfg["url"], cfg["user"], cfg["password"], cfg["verify"], timeout=8)
+    print(f"easyjob: {c.base}   Benutzer: {c.username}   Passwort: {'gesetzt' if c.password else 'FEHLT'}")
+    try:
+        c._login()
+        print("Anmeldung: OK")
+    except Exception as e:
+        sys.exit(f"Anmeldung fehlgeschlagen: {e}")
+    try:
+        from scanner_evdev import translate
+    except Exception:
+        translate = None
+    for code in codes:
+        print(f"\n================ Barcode {code!r} ================")
+        show(c, "BarcodeSearch", "/api.json/Common/BarcodeSearch", {"id": code})
+        if translate:
+            other = "us" if cfg["layout"] == "de" else "de"
+            alt = translate(code, cfg["layout"], other)
+            if alt != code:
+                show(c, f"BarcodeSearch mit anderem Tastaturlayout ({other}): {alt!r}",
+                     "/api.json/Common/BarcodeSearch", {"id": alt})
+        show(c, "Artikelsuche", "/api.json/Items/List/", {"searchtext": code, "type": "view", "style": "List"})
+        status, name = c.lookup(code)
+        print(f"\n=> Ergebnis wie in Quickscan: {status}  {name or ''}")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    main(sys.argv[1:])

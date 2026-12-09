@@ -48,6 +48,38 @@ def keymap(layout):
     return m
 
 
+def _char_table(layout):
+    """char -> (key, modifier) for one layout; modifier: '', 'shift', 'altgr'."""
+    t = {}
+    for key, (lo, up) in keymap(layout).items():
+        t.setdefault(lo, (key, ""))
+        t.setdefault(up, (key, "shift"))
+    if layout == "de":
+        for key, ch in _ALTGR_DE.items():
+            t.setdefault(ch, (key, "altgr"))
+    return t
+
+
+def translate(code, src, dst):
+    """Re-interpret a code that was decoded with layout `src` as if the keys
+    had been decoded with `dst`. Example: translate('"si1', 'de', 'us') -> '@si1'
+    (scanner set to US, Pi decoding German)."""
+    if src == dst:
+        return code
+    table, target = _char_table(src), keymap(dst)
+    out = []
+    for ch in code:
+        if ch.isdigit():
+            out.append(ch)
+            continue
+        key, mod = table.get(ch, (None, ""))
+        if key is None or mod == "altgr" or key not in target:
+            out.append(ch)
+            continue
+        out.append(target[key][1 if mod == "shift" else 0])
+    return "".join(out)
+
+
 class KeyDecoder:
     """Turns key events of one device into finished codes. Pure logic, testable."""
 

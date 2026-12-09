@@ -100,6 +100,7 @@ class Quickscan:
         self.sessions = {}  # admin session token -> expiry (epoch)
         self._ips, self._ips_time = [], 0.0
         self.reader = None
+        self.layout_note = ""
         threading.Thread(target=self._retry_loop, daemon=True).start()
         threading.Thread(target=self._health_loop, daemon=True).start()
 
@@ -148,6 +149,10 @@ class Quickscan:
 
     def _resolve(self, code):
         status, name = self.ej.lookup(code)
+        if status == UNKNOWN:
+            fixed = self._try_other_layout(code)
+            if fixed:
+                code, status, name = fixed
         if status == OK:
             self.store.cache_put(code, name)
             self.store.update_name(code, name, "ok")
@@ -161,12 +166,48 @@ class Quickscan:
             ev["name"] = name or ev["name"]
             ev["status"] = status
 
+    def _try_other_layout(self, code):
+        """Unknown code: maybe the scanner uses another keyboard layout than set
+        (e.g. '"si1' instead of '@si1'). Try the other layout; if easyjob knows that
+        code, correct the list entry and switch the scanner layout for good."""
+        try:
+            from scanner_evdev import translate
+        except Exception:
+            return None
+        current = self.settings.get("scanner_layout") or "de"
+        for src, dst in ((current, "us" if current == "de" else "de"),
+                         ("us" if current == "de" else "de", current)):
+            alt = translate(code, src, dst)
+            if alt == code:
+                continue
+            status, name = self.ej.lookup(alt)
+            if status == OK:
+                log.warning("Barcode %r unbekannt, aber %r gefunden -> Scanner-Layout ist %s", code, alt, dst)
+                with self.lock:
+                    self.store.rename(code, alt)
+                    ev = self.last_event
+                    if ev and ev["barcode"] == code:
+                        ev["barcode"] = alt
+                    if self.last_code == code:
+                        self.last_code = alt
+                if self.scanner_mode() == "evdev" and src == current and dst != current:
+                    self.settings.update({"scanner_layout": dst})
+                    self.layout_note = (f"Scanner-Layout automatisch auf „{dst.upper()}“ umgestellt "
+                                        f"({code} → {alt}).")
+                    log.warning(self.layout_note)
+                return alt, status, name
+        return None
+
     def resolve_all(self):
         """After new credentials: look up every item on the list again."""
         for it in self.store.items():
             self._resolve(it["barcode"])
 
     def _retry_loop(self):
+        # after a restart/update: look up everything that has no name yet once more
+        time.sleep(2)
+        for code in self.store.by_status("unknown", "offline", "pending", "cached"):
+            self._resolve(code)
         while True:
             self.wake.wait(self.cfg.retry_s)
             self.wake.clear()
@@ -202,6 +243,7 @@ class Quickscan:
         st = self.reader.status() if self.reader else {"devices": [], "recent": [],
                                                         "error": "Scanner-Leser nicht gestartet"}
         st.update(mode=self.scanner_mode(), layout=self.settings.get("scanner_layout") or "de",
+                  layout_note=self.layout_note,
                   browser_fallback=self.scanner_mode() == "evdev" and self.browser_scanner())
         return st
 
@@ -325,6 +367,8 @@ class Quickscan:
             msgs += more
             threading.Thread(target=self.resolve_all, daemon=True).start()
         if "scanner_mode" in values or "scanner_layout" in values:
+            self.layout_note = ""
+            threading.Thread(target=self.resolve_all, daemon=True).start()
             log.info("Scanner-Einstellung: Modus %s, Layout %s",
                      self.scanner_mode(), self.settings.get("scanner_layout"))
         return {"saved": True, "ok": ok, "messages": msgs}

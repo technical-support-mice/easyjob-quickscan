@@ -35,6 +35,8 @@ EJ=$(python3 -c 'import json;print(json.load(open("/var/lib/quickscan/settings.j
 [ -n "$EJ" ] && [[ "$EJ" != http* ]] && EJ="http://$EJ"
 echo "genutzte Adresse: ${EJ:-keine}"
 [ -n "$EJ" ] && curl -sS -m 5 -o /dev/null -w "GetGlobalWebSettings: HTTP %{http_code}\n" "$EJ/api.json/Common/GetGlobalWebSettings"
+journalctl -u quickscan --no-pager -n 600 2>/dev/null | grep -E 'kein Artikel zu Barcode|Scanner-Layout|unbekannt, aber' | tail -n 8
+echo "Einzelnen Barcode prüfen: sudo python3 /opt/quickscan/tools/easyjob_lookup.py <barcode>"
 hr "Kiosk ohne Desktop (cage)"
 systemctl is-enabled quickscan-kiosk 2>/dev/null; systemctl is-active quickscan-kiosk 2>/dev/null; echo "Standard-Ziel: $(systemctl get-default)"; command -v cage || echo "cage nicht installiert"
 journalctl -u quickscan-kiosk -n 15 --no-pager 2>/dev/null

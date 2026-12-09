@@ -104,6 +104,34 @@ class QuickscanTest(unittest.TestCase):
         log = self.csv_rows("protokoll.csv")
         self.assertEqual([r[1] for r in log[1:]], ["rein", "rein", "rein", "raus"])
 
+    def test_name_fallbacks(self):
+        # device found without caption -> name via device + item details
+        self.scan("5005")
+        # not a barcode in easyjob but an article number -> exact match in item search
+        self.scan("ART-77")
+        # partial number must NOT match
+        self.scan("ART-7")
+        items = self.items_settled()
+        self.assertEqual(items["5005"]["name"], "LED-Par 64")
+        self.assertEqual(items["ART-77"]["name"], "Kabeltrommel 50 m")
+        self.assertEqual(items["ART-7"]["status"], "unknown")
+
+    def test_layout_mismatch_corrected(self):
+        # scanner on US layout, Pi decodes German: '@si1' arrives as '"si1'
+        self.scan('"si1')
+        end = time.time() + 5
+        while time.time() < end and "@si1" not in self.items_settled():
+            time.sleep(0.2)
+        items = self.items_settled()
+        self.assertIn("@si1", items)
+        self.assertNotIn('"si1', items)
+        self.assertEqual(items["@si1"]["name"], "Barco UDM-4K15 Projektor")
+        rows = self.csv_rows()
+        self.assertEqual(rows[1][0], "@si1")
+        # toggling with the now-correct code removes it
+        time.sleep(0.6)
+        self.assertEqual(self.scan("@si1")["result"], "removed")
+
     def test_clear_archives(self):
         self.scan("4002")
         self.items_settled()
