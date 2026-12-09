@@ -209,6 +209,25 @@ class QuickscanTest(unittest.TestCase):
         mode = os.stat(os.path.join(self.tmp, "data", "settings.json")).st_mode & 0o777
         self.assertEqual(mode, 0o600)
 
+    def test_admin_scanner_settings(self):
+        _, cookie = self.login()
+        def get(path):
+            return json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{self.qs_port}{path}", headers={"Cookie": cookie})).read())
+        st = get("/api/admin/scanner")
+        self.assertEqual(st["mode"], "evdev")
+        self.assertIn("recent", st)
+        # partial save: only scanner fields, easyjob settings stay untouched
+        before = get("/api/admin/settings")
+        code, data, _ = self.post("/api/admin/settings", {"scanner_mode": "browser",
+                                                          "scanner_layout": "us"}, cookie)
+        self.assertEqual(code, 200)
+        after = get("/api/admin/settings")
+        self.assertEqual(after["scanner_mode"], "browser")
+        self.assertEqual(after["scanner_layout"], "us")
+        self.assertEqual(after["easyjob_url"], before["easyjob_url"])
+        self.assertTrue(self.state()["browser_scanner"])
+
     def test_admin_password_change_and_clear(self):
         _, cookie = self.login()
         self.assertEqual(self.post("/api/admin/password", {"old": "x", "new": "neues123"}, cookie)[0], 400)

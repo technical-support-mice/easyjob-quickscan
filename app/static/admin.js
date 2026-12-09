@@ -24,6 +24,28 @@ function msg(id, text, ok) {
   el.className = "msg " + (ok === undefined ? "" : ok ? "ok" : "err");
 }
 
+function esc(v) {
+  return String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+async function loadScanner() {
+  if ($("admin").hidden) return;
+  const r = await api("/api/admin/scanner");
+  if (!r.ok) return;
+  const st = r.data;
+  let dev = st.devices.length
+    ? st.devices.map((d) => "• " + esc(d)).join("<br>")
+    : '<span class="err">Kein Scanner bzw. keine Tastatur erkannt.</span>';
+  if (st.error) dev += `<br><span class="err">${esc(st.error)}</span>`;
+  if (st.browser_fallback) dev += '<br><span class="warn">Direktes Lesen geht gerade nicht – es wird ersatzweise das Browserfenster benutzt.</span>';
+  $("scanDevices").innerHTML = dev;
+  $("scanRecent").innerHTML = st.recent.length ? st.recent.map((e) => `<tr>
+      <td>${esc(e.time)}</td><td class="code">${esc(e.code)}</td><td>${esc(e.device)}</td>
+      <td>${esc(e.gap_ms)}</td>
+      <td class="${e.used ? "ok" : "warn"}">${e.used ? "auf Liste gebucht" : esc(e.note)}</td></tr>`).join("")
+    : '<tr><td colspan="5">noch keine – jetzt etwas scannen</td></tr>';
+}
+
 function formValues() {
   return {
     easyjob_url: $("easyjob_url").value.trim(),
@@ -46,6 +68,8 @@ async function loadSettings() {
     : "Noch kein Passwort gespeichert.";
   $("easyjob_verify_tls").checked = s.easyjob_verify_tls;
   $("title").value = s.title;
+  $("scanner_mode").value = s.scanner_mode;
+  $("scanner_layout").value = s.scanner_layout;
   $("count").textContent = s.count;
   const st = $("ejStatus");
   st.textContent = "easyjob " + s.easyjob_status;
@@ -58,6 +82,7 @@ async function init() {
   if (!r.data.logged_in) return show("login");
   show("admin");
   loadSettings();
+  loadScanner();
 }
 
 $("loginForm").addEventListener("submit", async (e) => {
@@ -108,6 +133,16 @@ $("clearBtn").addEventListener("click", () => busy($("clearBtn"), async () => {
     loadSettings();
   } else msg("clearMsg", r.data.error || "Fehler", false);
 }));
+
+$("scannerForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("/api/admin/settings", {
+    scanner_mode: $("scanner_mode").value, scanner_layout: $("scanner_layout").value });
+  msg("scannerMsg", r.ok ? "Gespeichert – gilt sofort." : (r.data.error || "Fehler"), r.ok);
+  loadScanner();
+});
+
+setInterval(loadScanner, 2000);
 
 $("pwForm").addEventListener("submit", async (e) => {
   e.preventDefault();

@@ -51,7 +51,7 @@ Das Skript fragt nach
 
 **Update:** `cd ~/easyjob-quickscan && git pull && sudo bash install.sh`. Einstellungen bleiben erhalten. Blockiert `git pull` wegen „lokaler Änderungen“, hilft `git checkout -- . && git pull`.
 
-**Wichtig – Tastaturlayout:** easyjob-Barcodes beginnen oft mit `@` (z. B. `@si1`). Scanner und Pi müssen dasselbe Layout nutzen. Pi: `sudo raspi-config` → Localisation Options → Keyboard → Deutsch. Scanner per Programmier-Barcode aus seinem Handbuch auf *Deutsch* stellen. Kommt statt `@` ein `"` an, passt das Layout nicht.
+**Wichtig – Tastaturlayout:** easyjob-Barcodes beginnen oft mit `@` (z. B. `@si1`). Im Admin-Bereich muss unter *Scanner* das Layout eingestellt sein, auf das der Scanner programmiert ist. Viele Scanner sind ab Werk auf US eingestellt. Unter „Letzte Eingaben“ sieht man sofort, ob es passt: Kommt statt `@si1` ein `"si1` an, oder sind y und z vertauscht, das andere Layout wählen.
 
 ## Admin-Bereich
 
@@ -60,6 +60,7 @@ Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und 
 * **easyjob-Zugang** (Adresse, Benutzer, Passwort) eintragen und ändern. Die Änderung gilt sofort, ohne Neustart.
 * **Verbindung testen**, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer/Passwort nicht stimmen.
 * die **Überschrift** auf dem Bildschirm ändern,
+* den **Scanner** einstellen (direkt lesen oder über den Browser, Tastaturlayout Deutsch/US) und **live sehen, was der Scanner sendet**: Gerät, Code, Tippgeschwindigkeit, und ob der Scan auf die Liste kam,
 * die **Liste als CSV herunterladen** oder **leeren** (sie wird vorher archiviert),
 * das **Admin-Passwort ändern**.
 
@@ -101,7 +102,7 @@ Die easyjob-Zugangsdaten und die Überschrift stellt man am einfachsten im Admin
 
 * `TITLE` – Überschrift auf dem Bildschirm
 * `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar, aber nur zum Ansehen. Scannen und Leeren geht nur am Pi selbst, außer man setzt `ALLOW_REMOTE_SCAN=1`. `127.0.0.1` heißt: nur am Pi.
-* `SCANNER_MODE=evdev` – der Dienst liest den Scanner direkt. Scans gehen dann auch nicht verloren, wenn das Browserfenster einmal den Fokus verliert. `SCANNER_LAYOUT` muss zum Layout des Scanners passen (`de`/`us`).
+* `SCANNER_MODE` – Standard `evdev`: der Dienst liest den Scanner direkt, egal welches Fenster aktiv ist. `browser` lässt den Scanner ins Browserfenster tippen. Beides lässt sich auch im Admin-Bereich umstellen.
 * `EASYJOB_VERIFY_TLS=0` – bei `https` mit selbstsigniertem Zertifikat
 
 ## Fehlersuche
@@ -117,6 +118,7 @@ curl -s http://127.0.0.1:8080/api/state | head -c 400
 
 * **Webseite geht nicht:** Am Pi `http://127.0.0.1:8080` öffnen. Von einem anderen PC `http://<IP-des-Pi>:8080` öffnen, dafür muss `BIND=0.0.0.0` gesetzt sein.
 * **„easyjob offline“ oben rechts:** Adresse und Port in der Konfiguration prüfen, z. B. mit `curl http://easyjob-server:8008/api.json/Common/GetGlobalWebSettings`. Steht im Log `invalid_grant`, stimmen Benutzer oder Passwort nicht.
+* **Scannen tut nichts:** Admin-Bereich öffnen und im Abschnitt *Scanner* unter „Letzte Eingaben“ nachsehen. Erscheint dort nichts, wird der Scanner nicht erkannt (anderen USB-Port probieren, `sudo /opt/quickscan/tools/diagnose.sh`). Steht dort „zu langsam getippt“, `SCANNER_MAX_GAP_MS` erhöhen. Probe ohne Scanner: `curl -X POST -H 'Content-Type: application/json' -d '{"barcode":"TEST123"}' http://127.0.0.1:8080/api/scan` am Pi muss TEST123 auf die Liste setzen.
 * **Alles „UNBEKANNT“:** prüfen, ob der Barcode in easyjob genau so hinterlegt ist und ob das Tastaturlayout passt (siehe oben). Hat der easyjob-Benutzer zu wenig Rechte, findet er die Artikel ebenfalls nicht.
 * **Kein Vollbild nach dem Neustart (Lite):** `systemctl status quickscan-kiosk` und `journalctl -u quickscan-kiosk -n 50` ansehen, außerdem das Kiosk-Log `~/.cache/quickscan-kiosk.log`. Von Hand starten: `sudo systemctl restart quickscan-kiosk`.
 * **Kein Vollbild nach dem Neustart (Desktop):** Kiosk-Log `~/.cache/quickscan-kiosk.log` ansehen. Fehlt es, wurde der Autostart nie ausgeführt. Dann prüfen, ob der Pi automatisch in den Desktop startet (`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin).
@@ -143,7 +145,7 @@ app/easyjob.py         easyjob-Client (nur Login + BarcodeSearch)
 app/store.py           SQLite (Liste, Namens-Cache), CSV-Dateien für die Freigabe
 app/settings.py        Einstellungen aus dem Admin-Bereich
 app/static/admin.*     Admin-Bereich
-app/scanner_evdev.py   optional: Scanner direkt lesen
+app/scanner_evdev.py   Scanner direkt lesen (alle Tastatur-Geräte, Handeingabe-Filter)
 app/static/            Vollbild-Anzeige
 install.sh             Installation inkl. Dienst, Samba, Kiosk (cage oder Desktop)
 systemd/               Dienste (quickscan, quickscan-kiosk für Lite)

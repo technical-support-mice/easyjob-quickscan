@@ -27,3 +27,12 @@ button:disabled { opacity: .6; cursor: wait; }
 .pill.online { background: #d3f2dc; color: #1e7a3c; }
 .pill.offline { background: #fde2df; color: #b42318; }
 code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; }
+select { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; font-size: 16px;
+  border: 1px solid #c5ccd6; border-radius: 6px; background: #fff; font-weight: 400; }
+h3 { font-size: 15px; margin: 22px 0 8px; }
+.small { font-size: 14px; color: #3d4752; }
+table.scans { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.scans th { text-align: left; color: #66717f; font-weight: 600; border-bottom: 1px solid #dde2e8; padding: 4px 6px; }
+table.scans td { border-bottom: 1px solid #eef1f5; padding: 5px 6px; vertical-align: top; }
+table.scans td.code { font-family: "DejaVu Sans Mono", monospace; }
+.ok { color: #1e7a3c; } .warn { color: #b26b00; } .err { color: #b42318; }

@@ -10,7 +10,8 @@ import os
 import secrets
 import threading
 
-EDITABLE = ("easyjob_url", "easyjob_user", "easyjob_password", "easyjob_verify_tls", "title")
+EDITABLE = ("easyjob_url", "easyjob_user", "easyjob_password", "easyjob_verify_tls", "title",
+            "scanner_mode", "scanner_layout")
 
 
 class Settings:

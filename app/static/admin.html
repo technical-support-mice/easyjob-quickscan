@@ -64,6 +64,34 @@
     </section>
 
     <section>
+      <h2>Scanner</h2>
+      <form id="scannerForm">
+        <label>Eingabe
+          <select id="scanner_mode">
+            <option value="evdev">Direkt vom USB-Scanner lesen (empfohlen)</option>
+            <option value="browser">Über das Browserfenster (Tastatureingabe)</option>
+          </select>
+          <small>„Direkt“ funktioniert unabhängig davon, welches Fenster aktiv ist.</small>
+        </label>
+        <label>Tastaturlayout, auf das der Scanner eingestellt ist
+          <select id="scanner_layout">
+            <option value="de">Deutsch (QWERTZ)</option>
+            <option value="us">Englisch/US (QWERTY) – Werkseinstellung vieler Scanner</option>
+          </select>
+          <small>Wirkt nur bei „Direkt“. Test: einen Barcode mit Buchstaben oder @ scannen und unten vergleichen.
+            Steht dort z. B. <code>"si1</code> statt <code>@si1</code> oder y/z vertauscht, das andere Layout wählen.</small>
+        </label>
+        <button type="submit" class="secondary">Scanner-Einstellung speichern</button>
+        <div id="scannerMsg" class="msg"></div>
+      </form>
+      <h3>Erkannte Eingabegeräte</h3>
+      <div id="scanDevices" class="small"></div>
+      <h3>Letzte Eingaben <small style="display:inline">(aktualisiert sich automatisch)</small></h3>
+      <table class="scans"><thead><tr><th>Zeit</th><th>Code</th><th>Gerät</th><th>ms/Zeichen</th><th>Ergebnis</th></tr></thead>
+        <tbody id="scanRecent"><tr><td colspan="5">noch keine</td></tr></tbody></table>
+    </section>
+
+    <section>
       <h2>Liste</h2>
       <p>Aktuell <b id="count">0</b> Artikel auf der Liste. Die Datei liegt auf der Freigabe <code>\\&lt;Pi&gt;\quickscan</code>.</p>
       <div class="buttons">

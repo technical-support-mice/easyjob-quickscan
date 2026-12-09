@@ -70,7 +70,8 @@ class Config:
         self.health_s = float(env("HEALTH_SECONDS", "60"))
         self.clear_codes = {c.strip() for c in env("CLEAR_BARCODES", "QUICKSCAN-LEEREN").split(",")
                             if c.strip()}
-        self.scanner_mode = env("SCANNER_MODE", "browser")  # browser | evdev
+        self.scanner_device = env("SCANNER_DEVICE")
+        self.scanner_max_gap_ms = float(env("SCANNER_MAX_GAP_MS", "60"))
         # editable in the admin area (settings.json wins over these)
         self.env_settings = {
             "easyjob_url": env("EASYJOB_URL"),
@@ -78,6 +79,8 @@ class Config:
             "easyjob_password": raw("EASYJOB_PASSWORD"),
             "easyjob_verify_tls": truthy(env("EASYJOB_VERIFY_TLS", "1")),
             "title": env("TITLE", "Schnell-Entnahme Lager"),
+            "scanner_mode": env("SCANNER_MODE", "evdev"),      # evdev | browser
+            "scanner_layout": env("SCANNER_LAYOUT", "de"),     # de | us
         }
         self.admin_password = raw("ADMIN_PASSWORD")
 
@@ -95,6 +98,7 @@ class Quickscan:
         self.wake = threading.Event()
         self.sessions = {}  # admin session token -> expiry (epoch)
         self._ips, self._ips_time = [], 0.0
+        self.reader = None
         threading.Thread(target=self._retry_loop, daemon=True).start()
         threading.Thread(target=self._health_loop, daemon=True).start()
 
@@ -168,6 +172,37 @@ class Quickscan:
             for code in self.store.pending():
                 self._resolve(code)
 
+    # ---- scanner ----------------------------------------------------------
+    def scanner_mode(self):
+        return "browser" if self.settings.get("scanner_mode") == "browser" else "evdev"
+
+    def browser_scanner(self):
+        """Browser collects keystrokes if chosen, or as fallback when the direct reader cannot run."""
+        if self.scanner_mode() == "browser":
+            return True
+        return self.reader is None or bool(self.reader.status()["error"]) and not self.reader.devices
+
+    def start_scanner_reader(self):
+        try:
+            from scanner_evdev import ScannerReader
+        except Exception as e:  # pragma: no cover
+            log.error("Scanner-Leser nicht verfügbar: %s", e)
+            return
+        self.reader = ScannerReader(
+            on_scan=self.scan,
+            get_layout=lambda: self.settings.get("scanner_layout") or "de",
+            is_active=lambda: self.scanner_mode() == "evdev",
+            device_path=self.cfg.scanner_device,
+            max_gap_ms=self.cfg.scanner_max_gap_ms)
+        self.reader.start()
+
+    def scanner_status(self):
+        st = self.reader.status() if self.reader else {"devices": [], "recent": [],
+                                                        "error": "Scanner-Leser nicht gestartet"}
+        st.update(mode=self.scanner_mode(), layout=self.settings.get("scanner_layout") or "de",
+                  browser_fallback=self.scanner_mode() == "evdev" and self.browser_scanner())
+        return st
+
     def _health_loop(self):
         """Check easyjob regularly so the status LED is right even without scans."""
         while True:
@@ -216,7 +251,7 @@ class Quickscan:
             "easyjob": {True: "online", False: "offline", None: "unbekannt"}[self.ej.online]
                        if self.ej.configured else "nicht konfiguriert",
             "last_event": self.last_event,
-            "browser_scanner": self.cfg.scanner_mode == "browser",
+            "browser_scanner": self.browser_scanner(),
             "ips": self.ip_addresses(),
             "hostname": socket.gethostname(),
             "port": self.cfg.port,
@@ -241,6 +276,8 @@ class Quickscan:
             "easyjob_password_set": bool(s.get("easyjob_password")),
             "easyjob_verify_tls": truthy(s.get("easyjob_verify_tls")),
             "title": s.get("title") or "",
+            "scanner_mode": self.scanner_mode(),
+            "scanner_layout": s.get("scanner_layout") or "de",
             "easyjob_status": self.state()["easyjob"],
             "count": len(self.store.items()),
         }
@@ -254,23 +291,39 @@ class Quickscan:
                              pw, truthy(data.get("easyjob_verify_tls", True)))
 
     def admin_save(self, data):
-        values = {
-            "easyjob_url": str(data.get("easyjob_url", "")).strip().rstrip("/"),
-            "easyjob_user": str(data.get("easyjob_user", "")).strip(),
-            "easyjob_verify_tls": truthy(data.get("easyjob_verify_tls", True)),
-            "title": str(data.get("title", "")).strip() or "Schnell-Entnahme Lager",
-        }
-        if values["easyjob_url"] and not values["easyjob_url"].startswith(("http://", "https://")):
-            values["easyjob_url"] = "http://" + values["easyjob_url"]
+        """Save the fields that were sent (partial updates allowed)."""
+        values = {}
+        if "easyjob_url" in data:
+            url = str(data["easyjob_url"]).strip().rstrip("/")
+            if url and not url.startswith(("http://", "https://")):
+                url = "http://" + url
+            values["easyjob_url"] = url
+        if "easyjob_user" in data:
+            values["easyjob_user"] = str(data["easyjob_user"]).strip()
         if data.get("easyjob_password"):
             values["easyjob_password"] = str(data["easyjob_password"])
+        if "easyjob_verify_tls" in data:
+            values["easyjob_verify_tls"] = truthy(data["easyjob_verify_tls"])
+        if "title" in data:
+            values["title"] = str(data["title"]).strip() or "Schnell-Entnahme Lager"
+        if data.get("scanner_mode") in ("evdev", "browser"):
+            values["scanner_mode"] = data["scanner_mode"]
+        if data.get("scanner_layout") in ("de", "us"):
+            values["scanner_layout"] = data["scanner_layout"]
         self.settings.update(values)
-        self.apply_settings()
-        log.info("Einstellungen im Admin-Bereich gespeichert (easyjob: %s, Benutzer: %s)",
-                 values["easyjob_url"], values["easyjob_user"])
-        ok, msgs = check_connection(self.ej)
-        threading.Thread(target=self.resolve_all, daemon=True).start()
-        return {"saved": True, "ok": ok, "messages": ["Gespeichert."] + msgs}
+        msgs = ["Gespeichert."]
+        ok = True
+        if any(k.startswith("easyjob") for k in values):
+            self.apply_settings()
+            log.info("easyjob-Zugang im Admin-Bereich geändert (%s, Benutzer %s)",
+                     self.settings.get("easyjob_url"), self.settings.get("easyjob_user"))
+            ok, more = check_connection(self.ej)
+            msgs += more
+            threading.Thread(target=self.resolve_all, daemon=True).start()
+        if "scanner_mode" in values or "scanner_layout" in values:
+            log.info("Scanner-Einstellung: Modus %s, Layout %s",
+                     self.scanner_mode(), self.settings.get("scanner_layout"))
+        return {"saved": True, "ok": ok, "messages": msgs}
 
     def admin_test(self, data):
         ok, msgs = check_connection(self._client_from(data), str(data.get("barcode", "")).strip())
@@ -315,10 +368,11 @@ def make_handler(app):
             if path == "/api/admin/session":
                 return self._send(200, {"logged_in": self._is_admin(),
                                         "admin_enabled": app.settings.admin_enabled})
-            if path == "/api/admin/settings":
+            if path in ("/api/admin/settings", "/api/admin/scanner"):
                 if not self._is_admin():
                     return self._send(401, {"error": "nicht angemeldet"})
-                return self._send(200, app.admin_settings())
+                return self._send(200, app.admin_settings() if path.endswith("settings")
+                                  else app.scanner_status())
             if path == "/quickscan_liste.csv":
                 with open(os.path.join(app.cfg.share_dir, "quickscan_liste.csv"), "rb") as f:
                     return self._send(200, f.read(), "text/csv; charset=utf-8")
@@ -406,9 +460,8 @@ def main():
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = Config()
     app = Quickscan(cfg)
-    if cfg.scanner_mode == "evdev":
-        from scanner_evdev import start_reader
-        start_reader(app.scan, env("SCANNER_DEVICE"), env("SCANNER_LAYOUT", "de"))
+    if env("SCANNER_READER", "1") != "0":
+        app.start_scanner_reader()  # always on: also shows raw scans in the admin area
     if not app.ej.configured:
         log.warning("easyjob nicht eingerichtet - Zugangsdaten im Admin-Bereich /admin eintragen")
     if not app.settings.admin_enabled:

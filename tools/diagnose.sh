@@ -17,6 +17,12 @@ journalctl -u quickscan -n 25 --no-pager
 hr "Webserver"
 ss -ltnp 2>/dev/null | grep ":$PORT " || echo "Niemand lauscht auf Port $PORT"
 curl -s -m 3 "http://127.0.0.1:$PORT/api/state" | head -c 300; echo
+hr "Scanner / Eingabegeräte"
+ls -l /dev/input/by-id/ 2>/dev/null || echo "keine /dev/input/by-id"
+grep -h -A1 -i 'keyboard\|kbw\|scan\|barcode' /proc/bus/input/devices 2>/dev/null | grep '^N:' | sort -u
+id quickscan 2>/dev/null
+python3 -c "import evdev; print('python3-evdev ok')" 2>&1 | tail -1
+journalctl -u quickscan --no-pager -n 400 2>/dev/null | grep -E 'Eingabeger|Scan |ignoriert|Scanner' | tail -n 12
 hr "easyjob"
 EJ=$(grep -s '^EASYJOB_URL=' "$CONF" | cut -d= -f2-)
 curl -sS -m 5 -o /dev/null -w "GetGlobalWebSettings: HTTP %{http_code}\n" "$EJ/api.json/Common/GetGlobalWebSettings"

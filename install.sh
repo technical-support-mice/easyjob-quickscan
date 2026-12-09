@@ -81,6 +81,11 @@ done < "$SRC/config.example.env"
 # frühere Vorgabe 127.0.0.1 -> Liste im Netzwerk ansehbar (Scannen bleibt nur am Pi)
 [ "$(conf_get BIND)" = "127.0.0.1" ] && conf_set BIND 0.0.0.0
 PORT=$(conf_get PORT); PORT=${PORT:-8080}
+# Scanner direkt lesen (robuster als Tastatureingabe im Browser)
+if [ "$(conf_get SCANNER_MODE)" = "browser" ] && ! grep -qs scanner_mode "$SETTINGS"; then
+  conf_set SCANNER_MODE evdev
+  echo "Scanner-Eingabe auf „direkt“ (evdev) umgestellt. Zurückstellen im Admin-Bereich möglich."
+fi
 
 # Admin-Passwort (Pflicht, solange keins im Admin-Bereich gesetzt wurde)
 if [ -z "$(conf_get ADMIN_PASSWORD)" ] && ! grep -qs admin_password_hash "$SETTINGS"; then
