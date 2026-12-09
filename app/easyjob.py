@@ -67,7 +67,7 @@ class EasyjobClient:
         log.info("easyjob login ok (user %s)", self.username)
 
     def _get(self, path, params):
-        url = self.base + path + "?" + urllib.parse.urlencode(params)
+        url = self.base + path + ("?" + urllib.parse.urlencode(params) if params else "")
         req = urllib.request.Request(url, method="GET", headers={
             "Authorization": "Bearer " + (self._token or ""),
             "ej-webapi-client": "ThirdParty",
@@ -105,6 +105,33 @@ class EasyjobClient:
                     log.warning("easyjob nicht erreichbar: %s", e)
                 self.online = False
                 return OFFLINE, None
+
+
+    def ping(self):
+        """Keep the online status fresh (status LED). Reuses the token, so no new
+        easyjob login every time. Read-only GET of the user's web settings."""
+        if not self.configured:
+            return
+        with self._lock:
+            try:
+                for attempt in (1, 2):
+                    if not self._token:
+                        self._login()
+                    try:
+                        self._get("/api.json/Common/GetWebSettings", {})
+                        break
+                    except urllib.error.HTTPError as e:
+                        if e.code == 401 and attempt == 1:
+                            self._token = None
+                            continue
+                        raise
+                if self.online is False:
+                    log.info("easyjob wieder erreichbar")
+                self.online = True
+            except Exception as e:
+                if self.online is not False:
+                    log.warning("easyjob nicht erreichbar: %s", e)
+                self.online = False
 
 
 def check_connection(client, barcode=""):

@@ -40,6 +40,8 @@ class H(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if self.headers.get("Authorization") != "Bearer " + TOKEN:
             return self._send(401, {"Message": "Authorization has been denied"})
+        if u.path == "/api.json/Common/GetWebSettings":
+            return self._send(200, {"Rights": []})
         if u.path == "/api.json/Common/BarcodeSearch":
             code = urllib.parse.parse_qs(u.query).get("id", [""])[0]
             if code in ARTICLES:

@@ -195,6 +195,8 @@ else
   KIOSK_MODE="cage-Kiosk ohne Desktop"
   step "Vollbild ohne Desktop (cage + Chromium direkt auf dem Bildschirm, Benutzer $KIOSK_USER)"
   apt-get install -y cage fonts-dejavu-core || fail "cage konnte nicht installiert werden"
+  apt-get install -y xwayland >/dev/null 2>&1 || true   # Fallback für X11-Programme
+  python3 /opt/quickscan/tools/make_hidden_cursor.py /opt/quickscan/kiosk/icons || true
   rm -f "$KIOSK_HOME/.config/autostart/quickscan-kiosk.desktop"
   cp "$SRC/systemd/quickscan-kiosk.pam" /etc/pam.d/quickscan-kiosk
   sed "s/@KIOSK_USER@/$KIOSK_USER/" "$SRC/systemd/quickscan-kiosk.service" \
@@ -202,6 +204,10 @@ else
   systemctl daemon-reload
   systemctl set-default graphical.target
   systemctl enable quickscan-kiosk.service || fail "Kiosk-Dienst konnte nicht aktiviert werden"
+  # sofort (neu) starten – außer der Installer läuft selbst auf tty1
+  if [ "$(tty 2>/dev/null)" != /dev/tty1 ]; then
+    systemctl restart quickscan-kiosk.service || fail "Kiosk-Dienst startet nicht (journalctl -u quickscan-kiosk)"
+  fi
 fi
 
 # Git soll Dateirechte (chmod +x) nicht als Änderung werten, sonst blockiert git pull

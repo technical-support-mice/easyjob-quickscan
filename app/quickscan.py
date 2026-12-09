@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import secrets
+import socket
+import subprocess
 import threading
 import time
 from datetime import datetime, timedelta
@@ -65,6 +67,7 @@ class Config:
         self.debounce_s = float(env("DEBOUNCE_SECONDS", "2"))
         self.cache_max_age_h = float(env("CACHE_MAX_AGE_HOURS", "24"))
         self.retry_s = float(env("RETRY_SECONDS", "30"))
+        self.health_s = float(env("HEALTH_SECONDS", "60"))
         self.clear_codes = {c.strip() for c in env("CLEAR_BARCODES", "QUICKSCAN-LEEREN").split(",")
                             if c.strip()}
         self.scanner_mode = env("SCANNER_MODE", "browser")  # browser | evdev
@@ -91,7 +94,9 @@ class Quickscan:
         self.last_event = None
         self.wake = threading.Event()
         self.sessions = {}  # admin session token -> expiry (epoch)
+        self._ips, self._ips_time = [], 0.0
         threading.Thread(target=self._retry_loop, daemon=True).start()
+        threading.Thread(target=self._health_loop, daemon=True).start()
 
     def apply_settings(self):
         s = self.settings
@@ -163,6 +168,40 @@ class Quickscan:
             for code in self.store.pending():
                 self._resolve(code)
 
+    def _health_loop(self):
+        """Check easyjob regularly so the status LED is right even without scans."""
+        while True:
+            was = self.ej.online
+            self.ej.ping()
+            if self.ej.online and was is False:
+                self.wake.set()  # back online -> fill in missing names now
+            time.sleep(self.cfg.health_s)
+
+    def ip_addresses(self):
+        """Current IPv4 addresses of the Pi (cached for 15 s)."""
+        if time.monotonic() - self._ips_time < 15:
+            return self._ips
+        ips = []
+        try:
+            out = subprocess.run(["ip", "-o", "-4", "addr", "show", "scope", "global"],
+                                 capture_output=True, text=True, timeout=2).stdout
+            for line in out.splitlines():
+                parts = line.split()
+                if "inet" in parts:
+                    ips.append({"iface": parts[1],
+                                "ip": parts[parts.index("inet") + 1].split("/")[0]})
+        except Exception:
+            pass
+        if not ips:  # fallback: address used for the default route
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+                    sk.connect(("10.255.255.255", 1))
+                    ips.append({"iface": "", "ip": sk.getsockname()[0]})
+            except OSError:
+                pass
+        self._ips, self._ips_time = ips, time.monotonic()
+        return ips
+
     def _event(self, typ, code, name):
         self.last_event = {"type": typ, "barcode": code, "name": name,
                            "id": time.time(), "status": None}
@@ -178,6 +217,9 @@ class Quickscan:
                        if self.ej.configured else "nicht konfiguriert",
             "last_event": self.last_event,
             "browser_scanner": self.cfg.scanner_mode == "browser",
+            "ips": self.ip_addresses(),
+            "hostname": socket.gethostname(),
+            "port": self.cfg.port,
         }
 
     # ---- admin ------------------------------------------------------------

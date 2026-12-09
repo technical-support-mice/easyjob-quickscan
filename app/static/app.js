@@ -69,8 +69,11 @@ function render(state) {
   document.title = state.title;
   $("count").textContent = state.count;
   const ej = $("ej");
-  ej.textContent = "easyjob " + state.easyjob;
-  ej.className = "ej " + state.easyjob;
+  const EJ_TEXT = { online: "easyjob verbunden", offline: "easyjob offline",
+                    unbekannt: "easyjob wird geprüft …", "nicht konfiguriert": "easyjob nicht eingerichtet" };
+  $("ejText").textContent = EJ_TEXT[state.easyjob] || "easyjob " + state.easyjob;
+  ej.className = "ej " + state.easyjob.replace(/ /g, "-");
+  renderFooter(state);
   browserScanner = state.browser_scanner;
 
   const tbody = $("list");
@@ -87,6 +90,20 @@ function render(state) {
   knownCodes = fresh;
   $("empty").style.display = state.items.length ? "none" : "block";
   trimToScreen(tbody, state.items.length);
+}
+
+function renderFooter(state) {
+  const ips = state.ips || [];
+  const port = state.port && state.port !== 80 ? ":" + state.port : "";
+  const ipText = ips.length
+    ? ips.map((i) => `<b>${esc(i.ip)}</b>${i.iface ? " (" + esc(i.iface) + ")" : ""}`).join(" · ")
+    : "<b>keine Netzwerkverbindung</b>";
+  const main = ips.length ? ips[0].ip : state.hostname;
+  $("footer").innerHTML =
+    `<span>IP: ${ipText}</span>` +
+    `<span>Admin: <b>http://${esc(main)}${port}/admin</b></span>` +
+    `<span>Freigabe: <b>\\\\${esc(main)}\\quickscan</b></span>` +
+    `<span>Name: <b>${esc(state.hostname)}</b></span>`;
 }
 
 function trimToScreen(tbody, total) {
@@ -148,7 +165,8 @@ async function poll(force) {
     const r = await fetch("/api/state", { cache: "no-store" });
     const state = await r.json();
     const ev = state.last_event;
-    const key = state.version + "|" + (ev ? ev.id + "|" + ev.status + "|" + ev.name : "");
+    const key = state.version + "|" + state.easyjob + "|" + JSON.stringify(state.ips) + "|" +
+      (ev ? ev.id + "|" + ev.status + "|" + ev.name : "");
     if (force || key !== lastKey) {
       handleEvent(ev, version < 0);
       render(state);
@@ -156,8 +174,8 @@ async function poll(force) {
       lastKey = key;
     }
   } catch (_) {
-    $("ej").textContent = "Server offline";
-    $("ej").className = "ej offline";
+    $("ejText").textContent = "Quickscan-Dienst offline";
+    $("ej").className = "ej server-offline";
   }
 }
 

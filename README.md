@@ -75,6 +75,8 @@ Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es 
 | easyjob offline | Name aus dem Cache (Hinweis „aus Cache“) oder „easyjob offline“. Der Name wird automatisch nachgeladen, sobald easyjob wieder da ist |
 | Barcode **`QUICKSCAN-LEEREN`** scannen | Liste wird ins Archiv kopiert und geleert |
 
+Oben rechts zeigt eine **Status-LED** die easyjob-Verbindung: **grün** heißt verbunden, **rot blinkend** heißt offline, **gelb** heißt Prüfung läuft, **grau** heißt noch nicht eingerichtet. Der Pi prüft das jede Minute (`HEALTH_SECONDS`). In der Fußzeile stehen die **aktuellen IP-Adressen** des Pi, die Adresse des Admin-Bereichs und der Freigabe sowie der Gerätename.
+
 Liest der Scanner denselben Code innerhalb von 2 Sekunden zweimal direkt hintereinander, gilt das als versehentliche Doppel-Lesung und wird ignoriert. Wer einen Artikel sofort wieder rausnehmen will, wartet kurz. Die Zeit ist mit `DEBOUNCE_SECONDS` einstellbar.
 
 Für das Leeren einfach einen Code-128-Barcode mit dem Inhalt `QUICKSCAN-LEEREN` ausdrucken, z. B. mit einem Online-Barcode-Generator, und am Arbeitsplatz aufhängen. Der Inhalt ist in der Konfiguration änderbar.
@@ -118,6 +120,7 @@ curl -s http://127.0.0.1:8080/api/state | head -c 400
 * **Alles „UNBEKANNT“:** prüfen, ob der Barcode in easyjob genau so hinterlegt ist und ob das Tastaturlayout passt (siehe oben). Hat der easyjob-Benutzer zu wenig Rechte, findet er die Artikel ebenfalls nicht.
 * **Kein Vollbild nach dem Neustart (Lite):** `systemctl status quickscan-kiosk` und `journalctl -u quickscan-kiosk -n 50` ansehen, außerdem das Kiosk-Log `~/.cache/quickscan-kiosk.log`. Von Hand starten: `sudo systemctl restart quickscan-kiosk`.
 * **Kein Vollbild nach dem Neustart (Desktop):** Kiosk-Log `~/.cache/quickscan-kiosk.log` ansehen. Fehlt es, wurde der Autostart nie ausgeführt. Dann prüfen, ob der Pi automatisch in den Desktop startet (`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin).
+* **Bildschirm schwarz, nur Mauszeiger (Lite):** cage läuft, aber der Browser zeigt nichts. Mit `tail -n 40 ~/.cache/quickscan-kiosk.log` nachsehen, ob Chromium startet oder abstürzt. Stürzt er gleich nach dem Start ab, schaltet das Skript nach zwei Versuchen automatisch auf Software-Rendering um. Bleibt das Bild trotzdem schwarz, Software-Rendering fest einschalten: `touch ~/.config/quickscan-kiosk-nogpu && sudo systemctl restart quickscan-kiosk`.
 * **Konsole am Pi trotz Kiosk:** `Strg+Alt+F2` wechselt auf eine Text-Konsole, `Strg+Alt+F1` zurück zur Liste. SSH geht sowieso.
 * **Kiosk vorübergehend beenden:** Lite: `sudo systemctl stop quickscan-kiosk`. Desktop: `pkill -f quickscan-kiosk; pkill chromium`. Der Browser startet sonst nach dem Schließen automatisch neu.
 

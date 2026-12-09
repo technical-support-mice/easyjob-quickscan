@@ -13,6 +13,10 @@ Type=simple
 User=@KIOSK_USER@
 PAMName=quickscan-kiosk
 WorkingDirectory=~
+# unsichtbarer Mauszeiger (vom Installer erzeugt)
+Environment=XCURSOR_PATH=/opt/quickscan/kiosk/icons
+Environment=XCURSOR_THEME=default
+Environment=XCURSOR_SIZE=24
 ExecStart=/usr/bin/cage -d -s -- /opt/quickscan/kiosk/quickscan-kiosk.sh
 Restart=always
 RestartSec=5
