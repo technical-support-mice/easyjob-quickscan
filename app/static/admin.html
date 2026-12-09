@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quickscan – Admin</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<header>
+  <h1>Quickscan – Admin</h1>
+  <nav><a href="/">Zur Liste</a> <button id="logout" class="link" hidden>Abmelden</button></nav>
+</header>
+
+<main>
+  <!-- Anmeldung -->
+  <section id="login" hidden>
+    <h2>Anmelden</h2>
+    <form id="loginForm">
+      <label>Admin-Passwort <input type="password" id="loginPw" autocomplete="current-password" autofocus></label>
+      <button type="submit">Anmelden</button>
+      <p id="loginMsg" class="msg"></p>
+    </form>
+  </section>
+
+  <section id="disabled" hidden>
+    <h2>Admin-Bereich nicht eingerichtet</h2>
+    <p>Es ist noch kein Admin-Passwort gesetzt. Bitte auf dem Pi <code>sudo bash install.sh</code> erneut ausführen
+       oder in <code>/etc/quickscan/config.env</code> die Zeile <code>ADMIN_PASSWORD=…</code> setzen und
+       <code>sudo systemctl restart quickscan</code> ausführen.</p>
+  </section>
+
+  <div id="admin" hidden>
+    <section>
+      <h2>easyjob-Verbindung <span id="ejStatus" class="pill"></span></h2>
+      <form id="settingsForm">
+        <label>WebApi-Adresse
+          <input id="easyjob_url" placeholder="http://easyjob-server:8008" autocomplete="off">
+          <small>Adresse des easyjob WebApi-Dienstes, meist Port 8008.</small>
+        </label>
+        <label>Benutzer
+          <input id="easyjob_user" autocomplete="off">
+          <small>Am besten ein eigener easyjob-Benutzer, der nur lesen darf.</small>
+        </label>
+        <label>Passwort
+          <input type="password" id="easyjob_password" autocomplete="new-password">
+          <small id="pwHint"></small>
+        </label>
+        <label class="check"><input type="checkbox" id="easyjob_verify_tls"> TLS-Zertifikat prüfen (nur bei https; bei selbstsigniertem Zertifikat ausschalten)</label>
+        <label>Test-Barcode (optional)
+          <input id="barcode" placeholder="z. B. einen Geräte-Barcode" autocomplete="off">
+          <small>Wird nur beim Verbindungstest abgefragt. In easyjob wird nichts verändert.</small>
+        </label>
+        <label>Überschrift auf dem Bildschirm
+          <input id="title">
+        </label>
+        <div class="buttons">
+          <button type="button" id="testBtn" class="secondary">Verbindung testen</button>
+          <button type="submit">Speichern</button>
+        </div>
+        <div id="settingsMsg" class="msg"></div>
+      </form>
+    </section>
+
+    <section>
+      <h2>Liste</h2>
+      <p>Aktuell <b id="count">0</b> Artikel auf der Liste. Die Datei liegt auf der Freigabe <code>\\&lt;Pi&gt;\quickscan</code>.</p>
+      <div class="buttons">
+        <a class="button secondary" href="/quickscan_liste.csv" download>Liste als CSV herunterladen</a>
+        <button type="button" id="clearBtn" class="danger">Liste leeren (wird archiviert)</button>
+      </div>
+      <div id="clearMsg" class="msg"></div>
+    </section>
+
+    <section>
+      <h2>Admin-Passwort ändern</h2>
+      <form id="pwForm">
+        <label>Aktuelles Passwort <input type="password" id="pwOld" autocomplete="current-password"></label>
+        <label>Neues Passwort (mind. 6 Zeichen) <input type="password" id="pwNew" autocomplete="new-password"></label>
+        <button type="submit" class="secondary">Passwort ändern</button>
+        <div id="pwMsg" class="msg"></div>
+      </form>
+    </section>
+  </div>
+</main>
+<script src="admin.js"></script>
+</body>
+</html>

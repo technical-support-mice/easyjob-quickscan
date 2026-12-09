@@ -44,7 +44,8 @@ class QuickscanTest(unittest.TestCase):
                    DATA_DIR=os.path.join(self.tmp, "data"),
                    SHARE_DIR=os.path.join(self.tmp, "share"),
                    PORT=str(self.qs_port), DEBOUNCE_SECONDS="0.5", RETRY_SECONDS="1",
-                   CACHE_MAX_AGE_HOURS="0")
+                   CACHE_MAX_AGE_HOURS="0", ADMIN_PASSWORD="geheim1",
+                   CONFIG_FILE=os.path.join(self.tmp, "none.env"))
         self.qs = subprocess.Popen([sys.executable, os.path.join(ROOT, "app", "quickscan.py")],
                                    env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.procs.append(self.qs)
@@ -140,6 +141,86 @@ class QuickscanTest(unittest.TestCase):
         self.assertIn("Quickscan", html)
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(f"http://127.0.0.1:{self.qs_port}/../store.py")
+
+
+    # ---- admin area ----
+    def post(self, path, body, cookie=None, ctype="application/json"):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.qs_port}{path}",
+                                     data=json.dumps(body).encode(),
+                                     headers={"Content-Type": ctype, **({"Cookie": cookie} if cookie else {})})
+        try:
+            r = urllib.request.urlopen(req)
+            return r.status, json.loads(r.read()), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"{}"), e.headers
+
+    def login(self, pw="geheim1"):
+        code, data, headers = self.post("/api/admin/login", {"password": pw})
+        cookie = headers.get("Set-Cookie", "").split(";")[0] if code == 200 else None
+        return code, cookie
+
+    def test_admin_requires_login(self):
+        self.assertEqual(self.post("/api/admin/settings", {"easyjob_url": "x"})[0], 401)
+        self.assertEqual(self.login("falsch")[0], 401)
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(f"http://127.0.0.1:{self.qs_port}/api/admin/settings")
+        self.assertEqual(cm.exception.code, 401)
+        # non-JSON posts are refused (CSRF protection)
+        self.assertEqual(self.post("/api/scan", {"barcode": "1"}, ctype="text/plain")[0], 415)
+
+    def test_admin_change_credentials_live(self):
+        code, cookie = self.login()
+        self.assertEqual(code, 200)
+        # wrong password -> test fails with a clear message, nothing saved
+        code, data, _ = self.post("/api/admin/test", {"easyjob_url": f"http://127.0.0.1:{self.ej_port}",
+                                  "easyjob_user": "test", "easyjob_password": "nope"}, cookie)
+        self.assertFalse(data["ok"])
+        self.assertIn("Passwort", data["messages"][0])
+        # unreachable address
+        code, data, _ = self.post("/api/admin/test", {"easyjob_url": "http://127.0.0.1:1",
+                                  "easyjob_user": "test"}, cookie)
+        self.assertFalse(data["ok"])
+        self.assertIn("nicht erreichbar", data["messages"][0])
+        # save broken creds -> scans resolve offline
+        self.post("/api/admin/settings", {"easyjob_url": f"127.0.0.1:{self.ej_port}",
+                  "easyjob_user": "test", "easyjob_password": "nope", "title": "Lager B"}, cookie)
+        self.scan("4001")
+        self.assertEqual(self.items_settled()["4001"]["status"], "offline")
+        self.assertEqual(self.state()["title"], "Lager B")
+        # fix password (empty fields keep nothing else broken) -> list items resolved again
+        code, data, _ = self.post("/api/admin/settings", {"easyjob_url": f"http://127.0.0.1:{self.ej_port}",
+                                  "easyjob_user": "test", "easyjob_password": "test",
+                                  "title": "Lager B"}, cookie)
+        self.assertTrue(data["ok"], data)
+        end = time.time() + 5
+        while time.time() < end and self.items_settled()["4001"]["status"] != "ok":
+            time.sleep(0.2)
+        self.assertEqual(self.items_settled()["4001"]["name"], "Shure SM58 Mikrofon")
+        # settings never return the password; empty password keeps the stored one
+        s = json.loads(urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{self.qs_port}/api/admin/settings", headers={"Cookie": cookie})).read())
+        self.assertNotIn("easyjob_password", s)
+        self.assertTrue(s["easyjob_password_set"])
+        code, data, _ = self.post("/api/admin/test", {"easyjob_url": s["easyjob_url"],
+                                  "easyjob_user": "test", "easyjob_password": "", "barcode": "@si1"}, cookie)
+        self.assertTrue(data["ok"])
+        self.assertIn("Barco", data["messages"][-1])
+        # settings.json is private
+        mode = os.stat(os.path.join(self.tmp, "data", "settings.json")).st_mode & 0o777
+        self.assertEqual(mode, 0o600)
+
+    def test_admin_password_change_and_clear(self):
+        _, cookie = self.login()
+        self.assertEqual(self.post("/api/admin/password", {"old": "x", "new": "neues123"}, cookie)[0], 400)
+        self.assertEqual(self.post("/api/admin/password", {"old": "geheim1", "new": "neues123"}, cookie)[0], 200)
+        self.assertEqual(self.login("geheim1")[0], 401)
+        self.assertEqual(self.login("neues123")[0], 200)
+        self.scan("4002")
+        code, data, _ = self.post("/api/admin/clear", {}, cookie)
+        self.assertEqual(code, 200)
+        self.assertEqual(self.state()["count"], 0)
+        self.assertEqual(self.post("/api/admin/logout", {}, cookie)[0], 200)
+        self.assertEqual(self.post("/api/admin/clear", {}, cookie)[0], 401)
 
 
 if __name__ == "__main__":

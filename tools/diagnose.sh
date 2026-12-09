@@ -20,6 +20,9 @@ curl -s -m 3 "http://127.0.0.1:$PORT/api/state" | head -c 300; echo
 hr "easyjob"
 EJ=$(grep -s '^EASYJOB_URL=' "$CONF" | cut -d= -f2-)
 curl -sS -m 5 -o /dev/null -w "GetGlobalWebSettings: HTTP %{http_code}\n" "$EJ/api.json/Common/GetGlobalWebSettings"
+hr "Kiosk ohne Desktop (cage)"
+systemctl is-enabled quickscan-kiosk 2>/dev/null; systemctl is-active quickscan-kiosk 2>/dev/null; echo "Standard-Ziel: $(systemctl get-default)"; command -v cage || echo "cage nicht installiert"
+journalctl -u quickscan-kiosk -n 15 --no-pager 2>/dev/null
 hr "Desktop / Kiosk (Benutzer $U)"
 echo "Autologin: $(grep -hs '^autologin-user' /etc/lightdm/lightdm.conf /etc/lightdm/lightdm.conf.d/* 2>/dev/null)"
 echo "Sitzung:   $(grep -hs '^autologin-session\|^user-session' /etc/lightdm/lightdm.conf | tr '\n' ' ')"

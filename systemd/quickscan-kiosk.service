@@ -1,0 +1,30 @@
+# Vollbild-Anzeige ohne Desktop: cage (Wayland-Kiosk) + Chromium direkt auf tty1.
+# @KIOSK_USER@ wird vom Installer ersetzt.
+[Unit]
+Description=Quickscan Kiosk (cage + Chromium auf tty1)
+After=systemd-user-sessions.service plymouth-quit-wait.service quickscan.service
+After=dbus.socket systemd-logind.service getty@tty1.service
+Wants=dbus.socket systemd-logind.service
+Conflicts=getty@tty1.service
+ConditionPathExists=/dev/tty1
+
+[Service]
+Type=simple
+User=@KIOSK_USER@
+PAMName=quickscan-kiosk
+WorkingDirectory=~
+ExecStart=/usr/bin/cage -d -s -- /opt/quickscan/kiosk/quickscan-kiosk.sh
+Restart=always
+RestartSec=5
+UtmpIdentifier=tty1
+UtmpMode=user
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=graphical.target

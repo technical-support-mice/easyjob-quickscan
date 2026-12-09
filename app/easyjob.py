@@ -21,18 +21,23 @@ OK, UNKNOWN, OFFLINE = "ok", "unknown", "offline"
 
 class EasyjobClient:
     def __init__(self, base_url, username, password, verify_tls=True, timeout=4.0):
-        self.base = base_url.rstrip("/")
-        self.username = username
-        self.password = password
-        self.timeout = timeout
-        self._token = None
         self._lock = threading.Lock()
-        self._ctx = None
-        if self.base.startswith("https") and not verify_tls:
-            self._ctx = ssl.create_default_context()
-            self._ctx.check_hostname = False
-            self._ctx.verify_mode = ssl.CERT_NONE
-        self.online = None  # None = not tried yet
+        self.timeout = timeout
+        self.configure(base_url, username, password, verify_tls)
+
+    def configure(self, base_url, username, password, verify_tls=True):
+        """(Re)configure, e.g. after the admin area saved new credentials."""
+        with self._lock:
+            self.base = (base_url or "").strip().rstrip("/")
+            self.username = (username or "").strip()
+            self.password = password or ""
+            self._token = None
+            self._ctx = None
+            if self.base.startswith("https") and not verify_tls:
+                self._ctx = ssl.create_default_context()
+                self._ctx.check_hostname = False
+                self._ctx.verify_mode = ssl.CERT_NONE
+            self.online = None  # None = not tried yet
 
     @property
     def configured(self):
@@ -79,9 +84,9 @@ class EasyjobClient:
         with self._lock:
             try:
                 for attempt in (1, 2):
+                    if not self._token:
+                        self._login()  # errors here = no connection, never "unknown"
                     try:
-                        if not self._token:
-                            self._login()
                         data = self._get("/api.json/Common/BarcodeSearch", {"id": barcode})
                         break
                     except urllib.error.HTTPError as e:
@@ -100,6 +105,37 @@ class EasyjobClient:
                     log.warning("easyjob nicht erreichbar: %s", e)
                 self.online = False
                 return OFFLINE, None
+
+
+def check_connection(client, barcode=""):
+    """Connection test for the admin area. Returns (ok, list of German messages)."""
+    msgs = []
+    if not client.base:
+        return False, ["Keine easyjob-Adresse eingetragen."]
+    if not client.base.startswith(("http://", "https://")):
+        return False, ["Die Adresse muss mit http:// oder https:// beginnen."]
+    try:
+        client._login()
+        msgs.append(f"Anmeldung als „{client.username}“ erfolgreich.")
+    except urllib.error.HTTPError as e:
+        if e.code in (400, 401):
+            return False, ["easyjob ist erreichbar, aber Benutzer oder Passwort sind falsch."]
+        return False, [f"easyjob antwortet mit Fehler HTTP {e.code}. Stimmt die Adresse "
+                       "(WebApi, meist Port 8008)?"]
+    except urllib.error.URLError as e:
+        return False, [f"easyjob nicht erreichbar ({e.reason}). Adresse, Port und Netzwerk prüfen."]
+    except Exception as e:
+        return False, [f"Fehler bei der Anmeldung: {e}"]
+    if barcode:
+        status, name = client.lookup(barcode)
+        if status == OK:
+            msgs.append(f"Barcode {barcode}: {name}")
+        elif status == UNKNOWN:
+            msgs.append(f"Barcode {barcode}: in easyjob nicht gefunden.")
+        else:
+            return False, msgs + [f"Abfrage von Barcode {barcode} fehlgeschlagen."]
+    client.online = True
+    return True, msgs
 
 
 def _extract_caption(data):

@@ -31,23 +31,39 @@ GET  /api.json/Common/BarcodeSearch?id=<Code> (Name zum Barcode)
 
 ## Installation auf dem Pi
 
+Funktioniert mit **Raspberry Pi OS mit Desktop** und mit **Raspberry Pi OS Lite** (ohne Desktop). Der Installer erkennt die Variante selbst:
+
+* **Lite / ohne Desktop:** Die Liste läuft über `cage` + Chromium als eigener Dienst direkt auf dem Bildschirm (`quickscan-kiosk.service`). Ein Desktop ist nicht nötig.
+* **Mit Desktop:** Chromium startet beim automatischen Desktop-Login im Vollbild.
+
 ```bash
-# Ordner auf den Pi kopieren (USB-Stick, scp, ...) und darin:
-cd quickscan
-chmod +x install.sh
-sudo ./install.sh
+git clone https://github.com/technical-support-mice/easyjob-quickscan
+cd easyjob-quickscan
+sudo bash install.sh
 sudo reboot
 ```
 
 Das Skript fragt nach
 
-* der easyjob-Adresse, z. B. `http://easyjob-server:8008`,
-* dem easyjob-Benutzer und dem Passwort,
+* einem **Admin-Passwort** für den Admin-Bereich (Pflicht, mindestens 6 Zeichen),
+* optional nach dem easyjob-Zugang. Mit Enter überspringen und später bequem im Admin-Bereich eintragen,
 * einem Passwort für die Dateifreigabe. Leer lassen heißt Gastzugriff ohne Passwort.
 
-Danach startet der Pi automatisch in die Vollbild-Liste.
+**Update:** `cd ~/easyjob-quickscan && git pull && sudo bash install.sh`. Einstellungen bleiben erhalten. Blockiert `git pull` wegen „lokaler Änderungen“, hilft `git checkout -- . && git pull`.
 
-**Wichtig – Tastaturlayout:** easyjob-Barcodes beginnen oft mit `@` (z. B. `@si1`). Scanner und Pi müssen dasselbe Layout nutzen. Den Pi stellt man unter *Einstellungen → Raspberry Pi Configuration → Localisation → Keyboard → Deutsch* ein, den Scanner per Programmier-Barcode aus seinem Handbuch auf *Deutsch*. Kommt statt `@` ein `"` an, passt das Layout nicht.
+**Wichtig – Tastaturlayout:** easyjob-Barcodes beginnen oft mit `@` (z. B. `@si1`). Scanner und Pi müssen dasselbe Layout nutzen. Pi: `sudo raspi-config` → Localisation Options → Keyboard → Deutsch. Scanner per Programmier-Barcode aus seinem Handbuch auf *Deutsch* stellen. Kommt statt `@` ein `"` an, passt das Layout nicht.
+
+## Admin-Bereich
+
+Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und mit dem Admin-Passwort anmelden. Dort kann man:
+
+* **easyjob-Zugang** (Adresse, Benutzer, Passwort) eintragen und ändern. Die Änderung gilt sofort, ohne Neustart.
+* **Verbindung testen**, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer/Passwort nicht stimmen.
+* die **Überschrift** auf dem Bildschirm ändern,
+* die **Liste als CSV herunterladen** oder **leeren** (sie wird vorher archiviert),
+* das **Admin-Passwort ändern**.
+
+Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es in `/var/lib/quickscan/settings.json`, nur für den Dienst lesbar. Die Verbindung zum Admin-Bereich ist unverschlüsseltes HTTP, deshalb nur im internen Netz nutzen.
 
 ## Bedienung
 
@@ -79,7 +95,7 @@ Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich 
 
 ## Konfiguration
 
-`sudo nano /etc/quickscan/config.env`, danach `sudo systemctl restart quickscan`. Alle Optionen sind in der Datei erklärt, unter anderem:
+Die easyjob-Zugangsdaten und die Überschrift stellt man am einfachsten im Admin-Bereich ein. Alles andere steht in `sudo nano /etc/quickscan/config.env`, danach `sudo systemctl restart quickscan` ausführen. Alle Optionen sind in der Datei erklärt, unter anderem:
 
 * `TITLE` – Überschrift auf dem Bildschirm
 * `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar, aber nur zum Ansehen. Scannen und Leeren geht nur am Pi selbst, außer man setzt `ALLOW_REMOTE_SCAN=1`. `127.0.0.1` heißt: nur am Pi.
@@ -91,7 +107,7 @@ Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich 
 **Zuerst immer:** `sudo /opt/quickscan/tools/diagnose.sh` ausführen. Das Skript zeigt Dienst, Webserver, easyjob-Verbindung, Desktop und Kiosk-Log auf einen Blick, das Passwort wird ausgeblendet.
 
 ```bash
-sudo ./install.sh                   # nach git pull einfach erneut ausführen, ist gefahrlos
+sudo bash install.sh                   # nach git pull einfach erneut ausführen, ist gefahrlos
 systemctl status quickscan          # läuft der Dienst?
 journalctl -u quickscan -f          # Log live (Login-Fehler, easyjob offline ...)
 curl -s http://127.0.0.1:8080/api/state | head -c 400
@@ -100,15 +116,17 @@ curl -s http://127.0.0.1:8080/api/state | head -c 400
 * **Webseite geht nicht:** Am Pi `http://127.0.0.1:8080` öffnen. Von einem anderen PC `http://<IP-des-Pi>:8080` öffnen, dafür muss `BIND=0.0.0.0` gesetzt sein.
 * **„easyjob offline“ oben rechts:** Adresse und Port in der Konfiguration prüfen, z. B. mit `curl http://easyjob-server:8008/api.json/Common/GetGlobalWebSettings`. Steht im Log `invalid_grant`, stimmen Benutzer oder Passwort nicht.
 * **Alles „UNBEKANNT“:** prüfen, ob der Barcode in easyjob genau so hinterlegt ist und ob das Tastaturlayout passt (siehe oben). Hat der easyjob-Benutzer zu wenig Rechte, findet er die Artikel ebenfalls nicht.
-* **Kein Vollbild nach dem Neustart:** Das Kiosk-Log `~/.cache/quickscan-kiosk.log` ansehen. Fehlt es, wurde der Autostart nie ausgeführt. Dann prüfen, ob der Pi automatisch in den Desktop startet (`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin). Zum Test lässt sich der Kiosk mit `/opt/quickscan/kiosk/quickscan-kiosk.sh &` im Terminal des Desktops starten.
-* **Kiosk beenden:** Der Browser startet nach dem Schließen automatisch neu. Zum Beenden mit `Strg+Alt+T` ein Terminal öffnen, oder per SSH: `pkill -f quickscan-kiosk; pkill chromium`.
+* **Kein Vollbild nach dem Neustart (Lite):** `systemctl status quickscan-kiosk` und `journalctl -u quickscan-kiosk -n 50` ansehen, außerdem das Kiosk-Log `~/.cache/quickscan-kiosk.log`. Von Hand starten: `sudo systemctl restart quickscan-kiosk`.
+* **Kein Vollbild nach dem Neustart (Desktop):** Kiosk-Log `~/.cache/quickscan-kiosk.log` ansehen. Fehlt es, wurde der Autostart nie ausgeführt. Dann prüfen, ob der Pi automatisch in den Desktop startet (`sudo raspi-config` → System Options → Boot / Auto Login → Desktop Autologin).
+* **Konsole am Pi trotz Kiosk:** `Strg+Alt+F2` wechselt auf eine Text-Konsole, `Strg+Alt+F1` zurück zur Liste. SSH geht sowieso.
+* **Kiosk vorübergehend beenden:** Lite: `sudo systemctl stop quickscan-kiosk`. Desktop: `pkill -f quickscan-kiosk; pkill chromium`. Der Browser startet sonst nach dem Schließen automatisch neu.
 
 ## Ohne Pi testen
 
 ```bash
 python3 tools/mock_easyjob.py 8008 &          # Test-easyjob (Benutzer test/test)
 EASYJOB_URL=http://127.0.0.1:8008 EASYJOB_USER=test EASYJOB_PASSWORD=test \
-DATA_DIR=/tmp/qs SHARE_DIR=/tmp/qs/share python3 app/quickscan.py
+ADMIN_PASSWORD=test123 DATA_DIR=/tmp/qs SHARE_DIR=/tmp/qs/share python3 app/quickscan.py
 # Browser: http://127.0.0.1:8080  – Barcodes 4001, 4002, @si1 eintippen + Enter
 python3 -m unittest discover -s tests          # automatische Tests
 ```
@@ -119,9 +137,13 @@ python3 -m unittest discover -s tests          # automatische Tests
 app/quickscan.py       Webserver, Scan-Logik (rein/raus), Nachlade-Schleife
 app/easyjob.py         easyjob-Client (nur Login + BarcodeSearch)
 app/store.py           SQLite (Liste, Namens-Cache), CSV-Dateien für die Freigabe
+app/settings.py        Einstellungen aus dem Admin-Bereich
+app/static/admin.*     Admin-Bereich
 app/scanner_evdev.py   optional: Scanner direkt lesen
 app/static/            Vollbild-Anzeige
-install.sh             Installation inkl. Dienst, Samba, Kiosk-Autostart
+install.sh             Installation inkl. Dienst, Samba, Kiosk (cage oder Desktop)
+systemd/               Dienste (quickscan, quickscan-kiosk für Lite)
+tools/diagnose.sh      Diagnose für die Fehlersuche
 ```
 
 Benötigt nur Python 3 aus Raspberry Pi OS, es wird nichts per pip installiert.
