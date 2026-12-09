@@ -1,5 +1,9 @@
 # Vollbild-Anzeige ohne Desktop: cage (Wayland-Kiosk) + Chromium direkt auf tty1.
-# @KIOSK_USER@ wird vom Installer ersetzt.
+# Nur auf Systemen OHNE Desktop aktiv (der Installer erkennt das an
+# /usr/sbin/lightdm). Ersetzt den Text-Login auf tty1 (Conflicts=getty@tty1).
+# @KIOSK_USER@ wird vom Installer durch den Pi-Benutzer ersetzt (z. B. ej).
+# Befehle:  sudo systemctl restart quickscan-kiosk
+#           journalctl -u quickscan-kiosk -b   und   ~/.cache/quickscan-kiosk.log
 [Unit]
 Description=Quickscan Kiosk (cage + Chromium auf tty1)
 After=systemd-user-sessions.service plymouth-quit-wait.service quickscan.service
@@ -11,15 +15,18 @@ ConditionPathExists=/dev/tty1
 [Service]
 Type=simple
 User=@KIOSK_USER@
+# eigene Login-Sitzung (PAM-Datei /etc/pam.d/quickscan-kiosk) -> XDG_RUNTIME_DIR, Seat, GPU-Zugriff
 PAMName=quickscan-kiosk
 WorkingDirectory=~
 # unsichtbarer Mauszeiger (vom Installer erzeugt)
 Environment=XCURSOR_PATH=/opt/quickscan/kiosk/icons
 Environment=XCURSOR_THEME=default
 Environment=XCURSOR_SIZE=24
+# cage: -d = keine Fensterdekoration, -s = Wechsel auf andere Konsolen (Strg+Alt+F2) erlauben
 ExecStart=/usr/bin/cage -d -s -- /opt/quickscan/kiosk/quickscan-kiosk.sh
 Restart=always
 RestartSec=5
+# Terminal tty1 übernehmen und beim Beenden sauber zurücksetzen
 UtmpIdentifier=tty1
 UtmpMode=user
 TTYPath=/dev/tty1

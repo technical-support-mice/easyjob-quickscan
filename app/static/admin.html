@@ -1,4 +1,12 @@
 <!DOCTYPE html>
+<!--
+  Quickscan – Admin-Bereich (Adresse "/admin", vom PC aus im Browser öffnen)
+  Logik in admin.js, Aussehen in admin.css.
+  Die drei Hauptbereiche #login, #disabled und #admin werden von show() in
+  admin.js umgeschaltet; immer ist genau einer sichtbar.
+  Neues Feld? Die id muss zum Schlüssel in settings.EDITABLE (app/settings.py)
+  passen und in formValues()/loadSettings() (admin.js) ergänzt werden.
+-->
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -24,6 +32,7 @@
     </form>
   </section>
 
+  <!-- Hinweis, wenn kein Admin-Passwort existiert (Admin-Bereich gesperrt) -->
   <section id="disabled" hidden>
     <h2>Admin-Bereich nicht eingerichtet</h2>
     <p>Es ist noch kein Admin-Passwort gesetzt. Bitte auf dem Pi <code>sudo bash install.sh</code> erneut ausführen
@@ -31,7 +40,9 @@
        <code>sudo systemctl restart quickscan</code> ausführen.</p>
   </section>
 
+  <!-- Verwaltung (nur nach Anmeldung sichtbar) -->
   <div id="admin" hidden>
+    <!-- easyjob-Zugang + Anzeige-Titel  ->  POST /api/admin/settings, /api/admin/test -->
     <section>
       <h2>easyjob-Verbindung <span id="ejStatus" class="pill"></span></h2>
       <form id="settingsForm">
@@ -63,6 +74,7 @@
       </form>
     </section>
 
+    <!-- Scanner-Modus/-Layout + Live-Ansicht  ->  GET /api/admin/scanner -->
     <section>
       <h2>Scanner</h2>
       <form id="scannerForm">
@@ -91,6 +103,7 @@
         <tbody id="scanRecent"><tr><td colspan="5">noch keine</td></tr></tbody></table>
     </section>
 
+    <!-- Liste herunterladen / leeren  ->  POST /api/admin/clear -->
     <section>
       <h2>Liste</h2>
       <p>Aktuell <b id="count">0</b> Artikel auf der Liste. Die Datei liegt auf der Freigabe <code>\\&lt;Pi&gt;\quickscan</code>.</p>
@@ -101,6 +114,7 @@
       <div id="clearMsg" class="msg"></div>
     </section>
 
+    <!-- Admin-Passwort  ->  POST /api/admin/password (gespeichert als Hash) -->
     <section>
       <h2>Admin-Passwort ändern</h2>
       <form id="pwForm">

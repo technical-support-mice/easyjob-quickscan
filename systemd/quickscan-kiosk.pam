@@ -1,4 +1,6 @@
 # PAM-Konfiguration für den Quickscan-Kiosk (eigene Login-Sitzung für cage)
+# Installiert nach /etc/pam.d/quickscan-kiosk, benutzt von quickscan-kiosk.service.
+# pam_systemd sorgt für eine echte Sitzung (XDG_RUNTIME_DIR, Zugriff auf Bildschirm/GPU).
 auth           required        pam_unix.so nullok
 account        required        pam_unix.so
 session        required        pam_unix.so

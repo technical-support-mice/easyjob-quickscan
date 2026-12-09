@@ -1,6 +1,11 @@
 #!/bin/bash
 # Quickscan Diagnose – Ausgabe komplett kopieren und an den Support schicken.
 #   sudo /opt/quickscan/tools/diagnose.sh
+#
+# Sammelt: System, Konfiguration (alle *PASSWORD-Werte werden ausgeblendet!),
+# Dienst-Status + Log, Webserver, Scanner/Eingabegeräte, easyjob-Erreichbarkeit,
+# Kiosk (cage oder Desktop), Besitzer von ~/.config und das Kiosk-Log.
+# Verändert nichts am System.
 CONF=/etc/quickscan/config.env
 U=${SUDO_USER:-$(getent passwd 1000 | cut -d: -f1)}
 H=$(getent passwd "$U" | cut -d: -f6)
@@ -34,6 +39,7 @@ EJ=$(python3 -c 'import json;print(json.load(open("/var/lib/quickscan/settings.j
 [ -z "$EJ" ] && EJ=$(grep -s '^EASYJOB_URL=' "$CONF" | cut -d= -f2-)
 [ -n "$EJ" ] && [[ "$EJ" != http* ]] && EJ="http://$EJ"
 echo "genutzte Adresse: ${EJ:-keine}"
+# Erreichbarkeit prüfen: jeder HTTP-Code (auch 401) heißt "Server antwortet"; 000 = nicht erreichbar
 [ -n "$EJ" ] && curl -sS -m 5 -o /dev/null -w "GetGlobalWebSettings: HTTP %{http_code}\n" "$EJ/api.json/Common/GetGlobalWebSettings"
 journalctl -u quickscan --no-pager -n 600 2>/dev/null | grep -E 'kein Artikel zu Barcode|Scanner-Layout|unbekannt, aber' | tail -n 8
 echo "Einzelnen Barcode prüfen: sudo python3 /opt/quickscan/tools/easyjob_lookup.py <barcode>"

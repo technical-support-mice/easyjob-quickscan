@@ -3,6 +3,13 @@
 Nur Lese-Abfragen (GET), Passwörter und Token werden nicht ausgegeben.
 
   sudo python3 /opt/quickscan/tools/easyjob_lookup.py <barcode> [weitere ...]
+
+Nimmt denselben Zugang wie der Dienst (settings.json vor config.env) und
+zeigt Schritt für Schritt: BarcodeSearch -> ggf. Geräte-/Artikeldetails ->
+dasselbe mit dem anderen Tastaturlayout -> Artikelsuche -> Endergebnis von
+EasyjobClient.lookup(). Ideal, wenn ein Artikel ohne Namen auf der Liste
+landet: Barcode genau so eingeben, wie er in der Liste steht.
+Barcodes mit Sonderzeichen in einfache Anführungszeichen setzen, z. B. 'BT"si658'.
 """
 import json
 import os
@@ -18,6 +25,7 @@ SETTINGS = "/var/lib/quickscan/settings.json"
 
 
 def load():
+    """Zugangsdaten wie der Dienst ermitteln: config.env, überschrieben von settings.json."""
     vals = {}
     try:
         for line in open(CONF, encoding="utf-8"):
@@ -44,6 +52,7 @@ def load():
 
 
 def show(client, title, path, params):
+    """Eine GET-Abfrage ausführen und die Antwort (gekürzt) ausgeben."""
     print(f"\n--- {title}\nGET {path}?{'&'.join(f'{k}={v}' for k, v in params.items())}")
     try:
         data = client._get(path, params)
@@ -60,7 +69,8 @@ def show(client, title, path, params):
 
 
 def details(client, data, code):
-    """Show the read-only detail answers Quickscan uses to get the article name."""
+    """Die Detail-Abfragen zeigen, über die Quickscan den Artikelnamen ermittelt
+    (Gerät eTable 10 -> devices/details; IdStockType -> Items/Details)."""
     hits = real_hits(data, code)
     if not hits:
         print("(kein echter Treffer: Id 0 bedeutet bei easyjob „nicht gefunden“)")
@@ -76,6 +86,7 @@ def details(client, data, code):
 
 
 def main(codes):
+    """Anmelden und jeden Barcode komplett durchprüfen."""
     cfg = load()
     c = EasyjobClient(cfg["url"], cfg["user"], cfg["password"], cfg["verify"], timeout=8)
     print(f"easyjob: {c.base}   Benutzer: {c.username}   Passwort: {'gesetzt' if c.password else 'FEHLT'}")

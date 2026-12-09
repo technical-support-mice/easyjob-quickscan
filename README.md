@@ -11,7 +11,7 @@ Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie
 
 | Teil | Hinweis |
 |---|---|
-| Raspberry Pi 4 oder 5 (ab 2 GB) | mit **Raspberry Pi OS (Desktop)**, Bookworm oder neuer |
+| Raspberry Pi 4 oder 5 (ab 2 GB) | mit **Raspberry Pi OS** (mit Desktop oder Lite), Bookworm oder neuer |
 | USB-Barcodescanner | arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig: Ohne Enter gilt der Code nach einer kurzen Pause als vollständig |
 | Bildschirm per HDMI | |
 | Netzwerk zum easyjob-Server | WebApi-Port, Standard **8008** |
@@ -149,7 +149,7 @@ python3 -m unittest discover -s tests          # automatische Tests
 
 ```
 app/quickscan.py       Webserver, Scan-Logik (rein/raus), Nachlade-Schleife
-app/easyjob.py         easyjob-Client (nur Login + BarcodeSearch)
+app/easyjob.py         easyjob-Client (nur lesend: Login, BarcodeSearch, Artikel-/Gerätedetails)
 app/store.py           SQLite (Liste, Namens-Cache), CSV-Dateien für die Freigabe
 app/settings.py        Einstellungen aus dem Admin-Bereich
 app/static/admin.*     Admin-Bereich
@@ -158,6 +158,12 @@ app/static/            Vollbild-Anzeige
 install.sh             Installation inkl. Dienst, Samba, Kiosk (cage oder Desktop)
 systemd/               Dienste (quickscan, quickscan-kiosk für Lite)
 tools/diagnose.sh      Diagnose für die Fehlersuche
+tools/easyjob_lookup.py  rohe easyjob-Antwort zu einem Barcode anzeigen
+tools/scantest.py      rohe Tasten des Scanners anzeigen
+tools/mock_easyjob.py  Test-easyjob für Entwicklung und Tests
+docs/                  Gesamtdokumentation als PDF
 ```
+
+**Wer etwas ändern oder erweitern will:** Alles Technische (Datenfluss, Threads, HTTP-API, Datenbank, easyjob-Antwortformate, Schritt-für-Schritt-Anleitungen für typische Erweiterungen, Tests) steht im [Entwickler-Handbuch](ENTWICKLER.md). Jede Datei hat außerdem oben einen deutschen Kommentarblock, der erklärt, wofür sie da ist.
 
 Benötigt nur Python 3 aus Raspberry Pi OS, es wird nichts per pip installiert.

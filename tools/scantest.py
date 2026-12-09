@@ -1,6 +1,15 @@
 #!/usr/bin/env python3
 """Scanner-Test: zeigt 15 Sekunden lang jede Taste, die Scanner/Tastaturen senden.
-Aufruf: sudo python3 /opt/quickscan/tools/scantest.py   (dann einen Barcode scannen)"""
+Aufruf: sudo python3 /opt/quickscan/tools/scantest.py   (dann einen Barcode scannen)
+
+Zeigt je Taste Gerät, Tastenname (z. B. KEY_4, KEY_LEFTSHIFT) und den Abstand
+zur vorigen Taste in ms. Daran sieht man:
+  * ob der Scanner überhaupt erkannt wird,
+  * ob er ein Enter (KEY_ENTER) anhängt,
+  * wie schnell er tippt (Vergleich mit SCANNER_MAX_GAP_MS),
+  * welches Layout er nutzt (@ als Umschalt+2 = US, als AltGr+Q = deutsch).
+Der Dienst darf dabei weiterlaufen (Geräte werden nicht exklusiv belegt).
+"""
 import select
 import sys
 import time
@@ -11,6 +20,7 @@ try:
 except ImportError:
     sys.exit("python3-evdev fehlt: sudo apt install python3-evdev")
 
+# Alle Geräte mit Enter-Taste = Tastaturen und Scanner
 devs = []
 for p in evdev.list_devices():
     d = evdev.InputDevice(p)
@@ -22,6 +32,7 @@ if not devs:
 print("\nJetzt einen Barcode scannen (15 Sekunden) ...\n")
 end, last = time.time() + 15, None
 fds = {d.fd: d for d in devs}
+# 15 s lang alle Tastendrücke (value 1 = gedrückt) ausgeben
 while time.time() < end:
     r, _, _ = select.select(list(fds), [], [], 0.5)
     for fd in r:

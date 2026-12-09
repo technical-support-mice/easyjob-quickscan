@@ -1,33 +1,76 @@
 "use strict";
+/* =========================================================================
+ * Quickscan – Admin-Bereich (Seite "/admin", im Browser am PC aufrufen)
+ * =========================================================================
+ *
+ * Bereiche der Seite (IDs in admin.html):
+ *   #login     Anmeldung mit dem Admin-Passwort
+ *   #disabled  Hinweis, wenn noch kein Admin-Passwort gesetzt ist
+ *   #admin     eigentliche Verwaltung:
+ *              - easyjob-Zugang (URL, Benutzer, Passwort, TLS) + Verbindungstest
+ *              - Titel der Anzeige
+ *              - Scanner: Modus (evdev/browser), Tastaturlayout, erkannte
+ *                Geräte und letzte Eingaben live (alle 2 s)
+ *              - Liste leeren (wird vorher archiviert)
+ *              - Admin-Passwort ändern
+ *
+ * Server-Endpunkte: /api/admin/*  (siehe Kommentarblock "HTTP-API" in
+ * app/quickscan.py). Alle POSTs schicken JSON; die Anmeldung läuft über ein
+ * HttpOnly-Cookie (qs_admin), das der Browser automatisch mitschickt.
+ *
+ * Passwörter werden NIE vom Server zurückgegeben – nur "ist gesetzt ja/nein".
+ * Ein leeres Passwortfeld beim Speichern heißt: altes Passwort behalten.
+ *
+ * Neues Einstellungsfeld hinzufügen: siehe ENTWICKLER.md, Abschnitt
+ * "Neue Einstellung" (admin.html Feld + formValues()/loadSettings() hier +
+ * settings.EDITABLE im Server).
+ */
+
+// Kurzschreibweise für document.getElementById
 const $ = (id) => document.getElementById(id);
 
+/**
+ * Einheitlicher Server-Aufruf.
+ * Ohne body = GET, mit body = POST mit JSON.
+ * Bei 401 (Sitzung abgelaufen) wird automatisch das Login gezeigt.
+ * @returns {{ok:boolean, status:number, data:object}}
+ */
 async function api(path, body) {
   const opts = body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   };
   const r = await fetch(path, { cache: "no-store", credentials: "same-origin", ...opts });
   let data = {};
-  try { data = await r.json(); } catch (_) { /* empty */ }
+  try { data = await r.json(); } catch (_) { /* leere Antwort */ }
   if (r.status === 401 && path !== "/api/admin/login") { show("login"); }
   return { ok: r.ok, status: r.status, data };
 }
 
+/** Genau einen der Bereiche "login" | "disabled" | "admin" sichtbar machen. */
 function show(which) {
   for (const id of ["login", "disabled", "admin"]) $(id).hidden = id !== which;
   $("logout").hidden = which !== "admin";
   if (which === "login") $("loginPw").focus();
 }
 
+/** Meldungstext setzen; ok=true grün, ok=false rot, undefined neutral. */
 function msg(id, text, ok) {
   const el = $(id);
   el.textContent = text;
   el.className = "msg " + (ok === undefined ? "" : ok ? "ok" : "err");
 }
 
+/** HTML-Sonderzeichen entschärfen (Gerätenamen, Codes usw. kommen von außen). */
 function esc(v) {
   return String(v ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
+/**
+ * Scanner-Bereich aktualisieren (GET /api/admin/scanner, alle 2 s):
+ * erkannte Eingabegeräte, Fehler, automatische Layout-Erkennung und die
+ * letzten Eingaben mit Zeichenabstand (gap_ms) und ob sie gebucht wurden.
+ * Sehr hilfreich bei Scanner-Problemen: hier sieht man, was wirklich ankommt.
+ */
 async function loadScanner() {
   if ($("admin").hidden) return;
   const r = await api("/api/admin/scanner");
@@ -37,6 +80,7 @@ async function loadScanner() {
     ? st.devices.map((d) => "• " + esc(d)).join("<br>")
     : '<span class="err">Kein Scanner bzw. keine Tastatur erkannt.</span>';
   if (st.error) dev += `<br><span class="err">${esc(st.error)}</span>`;
+  // Server hat das Layout selbst umgestellt (z. B. de -> us erkannt)
   if (st.layout_note) {
     dev += `<br><span class="ok">${esc(st.layout_note)}</span>`;
     $("scanner_layout").value = st.layout;
@@ -50,6 +94,7 @@ async function loadScanner() {
     : '<tr><td colspan="5">noch keine – jetzt etwas scannen</td></tr>';
 }
 
+/** Werte des easyjob-Formulars einsammeln (für Speichern und Test). */
 function formValues() {
   return {
     easyjob_url: $("easyjob_url").value.trim(),
@@ -60,6 +105,7 @@ function formValues() {
   };
 }
 
+/** Gespeicherte Einstellungen laden und ins Formular schreiben (ohne Passwort). */
 async function loadSettings() {
   const r = await api("/api/admin/settings");
   if (!r.ok) return;
@@ -80,6 +126,7 @@ async function loadSettings() {
   st.className = "pill " + s.easyjob_status;
 }
 
+/** Start: Sitzung prüfen und passenden Bereich anzeigen. */
 async function init() {
   const r = await api("/api/admin/session");
   if (!r.data.admin_enabled) return show("disabled");
@@ -89,6 +136,7 @@ async function init() {
   loadScanner();
 }
 
+// ---------- Anmelden / Abmelden ----------
 $("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   msg("loginMsg", "Prüfe …");
@@ -103,11 +151,15 @@ $("logout").addEventListener("click", async () => {
   show("login");
 });
 
+/** Knopf sperren, solange eine Aktion läuft (gegen Doppelklicks). */
 async function busy(btn, fn) {
   btn.disabled = true;
   try { await fn(); } finally { btn.disabled = false; }
 }
 
+// ---------- easyjob-Zugang ----------
+// "Verbindung testen": prüft die eingegebenen (noch nicht gespeicherten) Daten,
+// optional mit einem Test-Barcode. Bucht nichts, speichert nichts.
 $("testBtn").addEventListener("click", () => busy($("testBtn"), async () => {
   msg("settingsMsg", "Teste Verbindung …");
   const r = await api("/api/admin/test", { ...formValues(), barcode: $("barcode").value.trim() });
@@ -115,6 +167,7 @@ $("testBtn").addEventListener("click", () => busy($("testBtn"), async () => {
   else msg("settingsMsg", r.data.error || "Fehler", false);
 }));
 
+// "Speichern": schreibt settings.json und testet danach die Verbindung.
 $("settingsForm").addEventListener("submit", (e) => {
   e.preventDefault();
   busy(e.submitter || $("settingsForm").querySelector("button[type=submit]"), async () => {
@@ -138,6 +191,7 @@ $("clearBtn").addEventListener("click", () => busy($("clearBtn"), async () => {
   } else msg("clearMsg", r.data.error || "Fehler", false);
 }));
 
+// ---------- Scanner-Einstellungen (gelten sofort, ohne Neustart) ----------
 $("scannerForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const r = await api("/api/admin/settings", {
@@ -146,8 +200,10 @@ $("scannerForm").addEventListener("submit", async (e) => {
   loadScanner();
 });
 
+// Scanner-Anzeige live halten (tut nichts, solange nicht angemeldet)
 setInterval(loadScanner, 2000);
 
+// ---------- Admin-Passwort ändern ----------
 $("pwForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const r = await api("/api/admin/password", { old: $("pwOld").value, new: $("pwNew").value });

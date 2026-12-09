@@ -1,4 +1,14 @@
 <!DOCTYPE html>
+<!--
+  Quickscan – Anzeige (Vollbild am Pi, Adresse "/")
+  Aufbau:  Kopfzeile (Titel, Zähler, easyjob-LED, Uhr)
+           Banner   (Rückmeldung zum letzten Scan)
+           Tabelle  (Zeit | Artikel | Barcode), neueste oben
+           Fußzeile (IP-Adressen, Admin-Adresse, Freigabe, Hostname)
+  Inhalt wird komplett von app.js aus /api/state gefüllt; hier steht nur
+  das Gerüst. Farben/Größen in style.css (Größen in vh/vw = passt sich jedem
+  Bildschirm an).
+-->
 <html lang="de">
 <head>
 <meta charset="utf-8">
@@ -8,6 +18,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<!-- Kopfzeile: Titel kommt aus den Einstellungen (Admin > Titel) -->
 <header>
   <h1 id="title">Schnell-Entnahme Lager</h1>
   <div class="meta">
@@ -16,7 +27,9 @@
     <span id="clock" class="clock"></span>
   </div>
 </header>
+<!-- Banner: Klasse idle|added|removed|unknown|cleared, gesetzt von showBanner() -->
 <div id="banner" class="banner idle">Bereit – Artikel scannen (1× scannen = rein, 2× scannen = raus)</div>
+<!-- Liste: Zeilen erzeugt render() in app.js -->
 <main>
   <table>
     <thead><tr><th class="c-time">Zeit</th><th>Artikel</th><th class="c-code">Barcode</th></tr></thead>
@@ -24,6 +37,7 @@
   </table>
   <div id="empty" class="empty">Liste ist leer</div>
 </main>
+<!-- Fußzeile: gefüllt von renderFooter() in app.js -->
 <footer id="footer"></footer>
 <script src="app.js"></script>
 </body>

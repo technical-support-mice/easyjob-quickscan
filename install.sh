@@ -1,7 +1,28 @@
 #!/bin/bash
+# =============================================================================
 # Quickscan Installer für Raspberry Pi OS (Bookworm/Trixie; mit Desktop ODER Lite ohne Desktop)
+# =============================================================================
 # Aufruf im Repo-Ordner:   sudo bash install.sh
-# Kann beliebig oft erneut ausgeführt werden (z. B. nach git pull).
+# Kann beliebig oft erneut ausgeführt werden (z. B. nach git pull = Update).
+# Vorhandene Einstellungen (config.env, settings.json, Liste) bleiben erhalten.
+#
+# Schritte:
+#   1. Pakete installieren (python3-evdev, samba, chromium, cage, curl …)
+#   2. Programm nach /opt/quickscan kopieren, Systembenutzer "quickscan" anlegen
+#   3. Konfiguration /etc/quickscan/config.env anlegen bzw. ergänzen
+#      (fragt beim ersten Mal das Admin-Passwort ab; migriert alte Werte:
+#       SCANNER_MODE browser -> evdev, BIND 127.0.0.1 -> 0.0.0.0)
+#   4. Dienst quickscan.service einrichten und starten
+#   5. Samba-Freigabe [quickscan] -> /srv/quickscan (nur lesen; Benutzer
+#      "quickscan" mit Passwort oder Gastzugriff, wird beim ersten Mal gefragt)
+#   6. Vollbild-Anzeige:
+#        mit Desktop  (lightdm vorhanden) -> Autostart-Eintrag für den Benutzer
+#        ohne Desktop (Pi OS Lite)        -> quickscan-kiosk.service (cage auf tty1)
+#   Am Ende: Zusammenfassung mit Adressen und ggf. Fehlerliste.
+#
+# Wichtig: Verzeichnisse im Home des Benutzers (~/.config, ~/.cache,
+# ~/.local) müssen dem Benutzer gehören, nicht root – sonst startet Chromium
+# nicht ("Failed to get the path for 1001"). Der Installer korrigiert das.
 set -uo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then echo "Bitte mit sudo starten: sudo bash install.sh"; exit 1; fi

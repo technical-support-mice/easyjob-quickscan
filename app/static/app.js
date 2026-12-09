@@ -1,17 +1,52 @@
 "use strict";
-// Quickscan display. The USB scanner types like a keyboard and ends each
-// code with Enter. We collect keystrokes on the whole page (no input field
-// needed) and send the code to the server, which toggles it on the list.
+/* =========================================================================
+ * Quickscan – Anzeige (läuft im Vollbild-Chromium am Pi, Seite "/")
+ * =========================================================================
+ *
+ * Aufgaben dieser Datei:
+ *   1. Liste anzeigen: fragt alle 700 ms GET /api/state ab und zeichnet die
+ *      Tabelle neu, wenn sich etwas geändert hat (render()).
+ *   2. Rückmeldung geben: großes Banner + Piepton bei REIN / RAUS /
+ *      UNBEKANNT / GELEERT (handleEvent()).
+ *   3. Fußzeile: IP-Adressen, Admin-Adresse, Freigabe-Pfad (renderFooter()).
+ *   4. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
+ *      ganzen Seite einsammeln und an POST /api/scan schicken.
+ *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
+ *      meldet /api/state browser_scanner=false und diese Datei ignoriert
+ *      Tastendrücke komplett (sonst würde doppelt gebucht).
+ *
+ * Wichtig: Die Logik "1× rein, 2× raus" steckt NICHT hier, sondern im
+ * Server (Quickscan.scan() in app/quickscan.py). Die Seite zeigt nur an.
+ *
+ * Kein Framework, kein Build-Schritt: Datei ändern, Seite neu laden, fertig.
+ * Am Pi: sudo systemctl restart quickscan-kiosk (oder Strg+R im Browser).
+ */
 
+// Kurzschreibweise für document.getElementById
 const $ = (id) => document.getElementById(id);
+
+// version     : letzte vom Server gemeldete Listen-Version (-1 = noch nie geladen)
+// knownCodes  : Barcodes der letzten Anzeige – neue Zeilen werden kurz hervorgehoben
+// browserScanner : true = diese Seite liest den Scanner (Modus "browser")
 let version = -1, knownCodes = new Set(), browserScanner = true;
+// buf/bufTimer: Zeichenpuffer für den gerade getippten Barcode
+// bannerTimer : setzt das Banner nach 4 s auf "Bereit" zurück
 let buf = "", bufTimer = null, bannerTimer = null;
 
-// ---------- scanner input ----------
-// Codes end with Enter/Tab, or (scanners without Enter suffix) after a short
-// pause if they were typed at scanner speed.
+// ---------- Scanner-Eingabe (nur Modus "browser") ----------
+// Ein Code endet mit Enter/Tab – oder, bei Scannern ohne Enter-Suffix, nach
+// einer kurzen Pause, sofern die Zeichen in Scanner-Tempo kamen.
+// endTimeoutMs : Pause (ms), nach der ein Code als fertig gilt (SCAN_END_TIMEOUT_MS)
+// maxGapMs     : max. mittlerer Abstand zwischen Zeichen (SCANNER_MAX_GAP_MS);
+//                langsamer = Mensch tippt -> verwerfen. 0 = Prüfung aus.
+// Beide Werte überschreibt der Server bei jedem Abruf von /api/state.
 let keyTimes = [], endTimeoutMs = 150, maxGapMs = 60;
 
+/**
+ * Puffer abschließen und als Scan an den Server schicken.
+ * @param {boolean} byPause true = durch Pause beendet (kein Enter) -> erst
+ *                          prüfen, ob es Scanner-Tempo war.
+ */
 function submitBuffer(byPause) {
   const code = buf.trim();
   const times = keyTimes;
@@ -25,6 +60,7 @@ function submitBuffer(byPause) {
   sendScan(code);
 }
 
+// Tastendrücke auf der ganzen Seite abfangen (kein Eingabefeld nötig).
 document.addEventListener("keydown", (e) => {
   if (!browserScanner) return;
   if (e.key === "Enter" || e.key === "Tab") {
@@ -42,6 +78,11 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+/**
+ * Barcode an den Server schicken (POST /api/scan). Der Server entscheidet,
+ * ob er rein- oder rausgeht. 403 = Seite läuft nicht am Pi selbst (Scannen
+ * von fremden Rechnern ist gesperrt, siehe ALLOW_REMOTE_SCAN).
+ */
 async function sendScan(code) {
   try {
     const r = await fetch("/api/scan", {
@@ -60,7 +101,11 @@ async function sendScan(code) {
   }
 }
 
-// ---------- sound ----------
+// ---------- Ton ----------
+// Rechteck-Pieptöne über WebAudio, keine Audiodateien nötig.
+// freqs: Liste von Frequenzen (Hz), nacheinander gespielt; dur: Dauer je Ton (s).
+// Hinweis: Chromium erlaubt Ton erst nach einer Nutzeraktion – im Kiosk wird
+// das per Startparameter --autoplay-policy=no-user-gesture-required erlaubt.
 let audio = null;
 function beep(freqs, dur) {
   try {
@@ -72,29 +117,40 @@ function beep(freqs, dur) {
       o.connect(g); g.connect(audio.destination);
       o.start(t); o.stop(t + dur); t += dur + 0.03;
     }
-  } catch (_) { /* no audio – fine */ }
+  } catch (_) { /* kein Audio vorhanden – kein Problem */ }
 }
 
-// ---------- rendering ----------
+// ---------- Darstellung ----------
+// HTML-Sonderzeichen entschärfen (Artikelnamen kommen von außen!)
 function esc(s) {
   return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
+// Kleine Etiketten hinter dem Namen je Status (Status "ok" hat keins).
+// Statuswerte siehe app/store.py.
 const TAGS = { unknown: "UNBEKANNT", offline: "easyjob offline", pending: "lädt …", cached: "aus Cache" };
 
+/**
+ * Komplette Anzeige aus dem Server-Zustand (/api/state) neu aufbauen:
+ * Titel, Zähler, Status-LED, Fußzeile und die Tabelle.
+ */
 function render(state) {
   $("title").textContent = state.title;
   document.title = state.title;
   $("count").textContent = state.count;
+  // Status-LED oben rechts: CSS-Klasse "ej online|offline|unbekannt|nicht-konfiguriert"
+  // bestimmt die Farbe (siehe style.css).
   const ej = $("ej");
   const EJ_TEXT = { online: "easyjob verbunden", offline: "easyjob offline",
                     unbekannt: "easyjob wird geprüft …", "nicht konfiguriert": "easyjob nicht eingerichtet" };
   $("ejText").textContent = EJ_TEXT[state.easyjob] || "easyjob " + state.easyjob;
   ej.className = "ej " + state.easyjob.replace(/ /g, "-");
   renderFooter(state);
+  // Scanner-Einstellungen vom Server übernehmen
   browserScanner = state.browser_scanner;
   if (state.scan_end_timeout_ms !== undefined) endTimeoutMs = state.scan_end_timeout_ms;
   if (state.scan_max_gap_ms !== undefined) maxGapMs = state.scan_max_gap_ms;
 
+  // Tabelle: neueste Scans oben (Sortierung macht der Server)
   const tbody = $("list");
   const fresh = new Set(state.items.map((i) => i.barcode));
   tbody.innerHTML = state.items.map((it) => {
@@ -111,6 +167,7 @@ function render(state) {
   trimToScreen(tbody, state.items.length);
 }
 
+/** Fußzeile: aktuelle IP-Adressen des Pi, Admin-Link, Freigabe, Hostname. */
 function renderFooter(state) {
   const ips = state.ips || [];
   const port = state.port && state.port !== 80 ? ":" + state.port : "";
@@ -125,6 +182,11 @@ function renderFooter(state) {
     `<span>Name: <b>${esc(state.hostname)}</b></span>`;
 }
 
+/**
+ * Die Anzeige scrollt nicht (Kiosk ohne Maus). Passen nicht alle Zeilen auf
+ * den Bildschirm, werden die ältesten entfernt und durch eine Zeile
+ * "… und N weitere" ersetzt. Die vollständige Liste steht in der CSV.
+ */
 function trimToScreen(tbody, total) {
   const main = document.querySelector("main");
   let hidden = 0;
@@ -138,6 +200,10 @@ function trimToScreen(tbody, total) {
   }
 }
 
+/**
+ * Großes Banner unter der Kopfzeile setzen; nach 4 s zurück auf "Bereit".
+ * cls: added | removed | unknown | cleared  (Farben in style.css)
+ */
 function showBanner(cls, text) {
   const b = $("banner");
   b.className = "banner " + cls;
@@ -149,8 +215,16 @@ function showBanner(cls, text) {
   }, 4000);
 }
 
-let lastEv = null; // {id, status, name} of the last event we showed
+let lastEv = null; // {id, status, name} des zuletzt angezeigten Ereignisses
 
+/**
+ * Letztes Ereignis des Servers (state.last_event) als Banner + Ton melden.
+ * Jedes Ereignis hat eine fortlaufende id; gemeldet wird nur, was neu ist.
+ * Sonderfall: Kommt der Artikelname erst nach dem Scan aus easyjob
+ * (gleiche id, Name neu), wird nur der Banner-Text aktualisiert – ohne
+ * zweiten Piepton.
+ * @param {boolean} firstLoad beim allerersten Laden nichts melden
+ */
 function handleEvent(ev, firstLoad) {
   if (!ev) return;
   const prev = lastEv;
@@ -167,7 +241,7 @@ function handleEvent(ev, firstLoad) {
       showBanner("added", "＋ REIN: " + label);
       beep([880], 0.12);
     } else if (ev.name && ev.name !== prev.name && $("banner").classList.contains("added")) {
-      $("banner").textContent = "＋ REIN: " + label; // name arrived from easyjob
+      $("banner").textContent = "＋ REIN: " + label; // Name kam nachträglich aus easyjob
     }
   } else if (isNew && ev.type === "removed") {
     showBanner("removed", "－ RAUS: " + label);
@@ -178,6 +252,13 @@ function handleEvent(ev, firstLoad) {
   }
 }
 
+/**
+ * Zustand vom Server holen und nur bei Änderungen neu zeichnen.
+ * Der Vergleichsschlüssel enthält Listen-Version, easyjob-Status, IPs und
+ * das letzte Ereignis – so wird auch neu gezeichnet, wenn sich nur die LED
+ * oder eine IP ändert (früher ein Fehler: LED blieb stehen).
+ * @param {boolean} force immer neu zeichnen (z. B. direkt nach einem Scan)
+ */
 let lastKey = null;
 async function poll(force) {
   try {
@@ -193,11 +274,13 @@ async function poll(force) {
       lastKey = key;
     }
   } catch (_) {
+    // Dienst selbst nicht erreichbar (z. B. Neustart nach Update)
     $("ejText").textContent = "Quickscan-Dienst offline";
     $("ej").className = "ej server-offline";
   }
 }
 
+// Start: alle 700 ms abfragen, Uhr jede Sekunde aktualisieren.
 setInterval(() => poll(false), 700);
 setInterval(() => {
   $("clock").textContent = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });

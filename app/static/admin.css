@@ -1,3 +1,8 @@
+/* =========================================================================
+ * Quickscan – Admin-Bereich (admin.html)
+ * Helles, schlichtes Formular-Design für die Bedienung am PC.
+ * Farben: Blau = Hauptaktion, Grau = Nebenaktion, Rot = Liste leeren.
+ * ========================================================================= */
 * { box-sizing: border-box; }
 body { margin: 0; background: #f3f4f6; color: #1f2933;
   font-family: "DejaVu Sans", "Segoe UI", Arial, sans-serif; font-size: 16px; }
@@ -21,6 +26,7 @@ button, .button { background: #1e6fd9; color: #fff; border: 0; border-radius: 6p
 button.secondary, .button.secondary { background: #e4e8ee; color: #1f2933; }
 button.danger { background: #c0392b; }
 button:disabled { opacity: .6; cursor: wait; }
+/* Meldungen unter den Formularen (grün = ok, rot = Fehler) */
 .msg { margin-top: 12px; white-space: pre-line; }
 .msg.ok { color: #1e7a3c; } .msg.err { color: #b42318; }
 .pill { font-size: 13px; font-weight: 400; padding: 2px 10px; border-radius: 99px; background: #e4e8ee; }
@@ -29,6 +35,7 @@ button:disabled { opacity: .6; cursor: wait; }
 code { background: #eef1f5; padding: 1px 5px; border-radius: 4px; }
 select { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; font-size: 16px;
   border: 1px solid #c5ccd6; border-radius: 6px; background: #fff; font-weight: 400; }
+/* Scanner-Bereich: Geräteliste und Tabelle der letzten Eingaben */
 h3 { font-size: 15px; margin: 22px 0 8px; }
 .small { font-size: 14px; color: #3d4752; }
 table.scans { width: 100%; border-collapse: collapse; font-size: 14px; }

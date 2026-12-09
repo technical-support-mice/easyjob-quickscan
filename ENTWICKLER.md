@@ -1,0 +1,271 @@
+# Quickscan – Entwickler-Handbuch
+
+Dieses Dokument richtet sich an alle, die Quickscan ändern oder erweitern wollen. Es erklärt, wo was steckt, wie die Teile zusammenspielen und wie man typische Erweiterungen umsetzt. Bedienung und Installation stehen in der [README.md](README.md).
+
+Grundsätze des Projekts:
+
+* **Nur Python-Standardbibliothek** im Dienst (http.server, urllib, sqlite3, json). Einzige Ausnahme ist `python3-evdev` fürs direkte Scanner-Lesen, ein Debian-Paket. Kein pip, kein venv.
+* **Kein Build-Schritt** in der Weboberfläche: reines HTML, CSS und JavaScript ohne Framework.
+* **easyjob wird nur gelesen.** Es gibt keinen einzigen schreibenden Aufruf. Neue easyjob-Funktionen dürfen ausschließlich GET-Abfragen sein.
+* **Keine Rückfragen beim Scannen.** Jeder Scan wird sofort verarbeitet, Fehler werden angezeigt, aber nie mit einem Dialog.
+* **Passwörter tauchen nirgends im Klartext auf** (Log, Diagnose, API-Antworten, Doku).
+
+---
+
+## 1. Überblick
+
+```
+                      ┌─────────────────────────── Raspberry Pi ───────────────────────────┐
+ USB-Scanner ──evdev──┤ scanner_evdev.py ─┐                                                │
+                      │                   ├─► Quickscan.scan() ──► store.py ──► SQLite     │
+ Chromium-Kiosk ──────┤ app.js (Fallback)─┘        │                  │                    │
+   (index.html)  ◄────┤ GET /api/state (0,7 s)     │                  └──► CSV ──► Samba ──┼──► PC (\\pi\quickscan)
+                      │                            ▼                                       │
+ PC-Browser ──────────┤ /admin  ──► /api/admin/*   easyjob.py ──── GET ────────────────────┼──► easyjob WebApi
+                      └────────────────────────────────────────────────────────────────────┘
+```
+
+Ablauf eines Scans:
+
+1. Der Scanner tippt den Code wie eine Tastatur. `scanner_evdev.py` liest die Tasten direkt vom Kernel, setzt sie mit dem eingestellten Layout (de/us) zu einem Code zusammen und ruft `Quickscan.scan(code)` auf.
+2. `scan()` entscheidet unter einer Sperre (`self.lock`):
+   * gleicher Code innerhalb von `DEBOUNCE_SECONDS` noch mal: **ignoriert** (Doppel-Lesung),
+   * Leeren-Barcode (`CLEAR_BARCODES`): Liste **archivieren und leeren**,
+   * schon auf der Liste: **raus**,
+   * sonst: **rein**, mit Status `pending` bzw. `cached`.
+3. Für neue Einträge holt ein kurzer Hintergrund-Thread (`_resolve`) den Namen aus easyjob. Ist der Code unbekannt, probiert `_try_other_layout` das andere Tastaturlayout.
+4. `store.py` schreibt nach jeder Änderung die CSV-Dateien neu.
+5. Die Anzeige fragt alle 0,7 s `/api/state` ab und zeichnet neu, wenn sich etwas geändert hat.
+
+---
+
+## 2. Dateien
+
+| Datei | Inhalt | Wann anfassen? |
+|---|---|---|
+| `app/quickscan.py` | Hauptprogramm: Konfiguration (`Config`), Logik (`Quickscan`), HTTP-Server (`make_handler`), Start (`main`) | neue Endpunkte, Ablauf beim Scannen, neue Einstellungen |
+| `app/easyjob.py` | lesender easyjob-Client: Anmeldung, Barcode-Suche, Namensermittlung, Verbindungstest | andere easyjob-Felder, neue Ersatzwege für Namen |
+| `app/store.py` | SQLite (Liste, Cache, Protokoll) und CSV-Dateien | neue CSV-Spalten, neue Statuswerte |
+| `app/settings.py` | Admin-Einstellungen (`settings.json`), Admin-Passwort (PBKDF2) | neue Einstellung im Admin-Bereich |
+| `app/scanner_evdev.py` | Scanner direkt lesen: Tastaturlayouts, Decoder, Geräteerkennung | neues Layout, anderes Scannerverhalten |
+| `app/static/index.html`, `app.js`, `style.css` | Vollbild-Anzeige | Aussehen, Töne, Banner |
+| `app/static/admin.html`, `admin.js`, `admin.css` | Admin-Bereich | neue Formularfelder |
+| `install.sh` | Installation und Update (Pakete, Dienst, Samba, Kiosk) | neue Pakete, neue Dateien auf dem Pi |
+| `config.example.env` | Vorlage und Beschreibung aller Optionen | jede neue Option hier eintragen |
+| `systemd/quickscan.service` | Hauptdienst | Rechte, Startparameter |
+| `systemd/quickscan-kiosk.service`, `.pam` | Vollbild ohne Desktop (cage auf tty1) | Kiosk-Verhalten unter Pi OS Lite |
+| `kiosk/quickscan-kiosk.sh` | startet Chromium im Vollbild, mit Neustart-Schleife und Log | Browser-Parameter |
+| `tools/diagnose.sh` | sammelt alle Infos zur Fehlersuche (Passwörter ausgeblendet) | neue Prüfpunkte |
+| `tools/easyjob_lookup.py` | zeigt rohe easyjob-Antworten zu einem Barcode | – |
+| `tools/scantest.py` | zeigt rohe Tasten des Scanners | – |
+| `tools/mock_easyjob.py` | nachgebauter easyjob-Server für Tests | neue easyjob-Antwortformate nachbilden |
+| `tools/make_hidden_cursor.py` | unsichtbarer Mauszeiger für den Kiosk | – |
+| `tests/` | Ende-zu-Ende-Tests und Decoder-Tests | bei jeder Änderung erweitern |
+
+---
+
+## 3. Laufzeit auf dem Pi
+
+| Pfad | Inhalt | Besitzer/Rechte |
+|---|---|---|
+| `/opt/quickscan/` | Programm (Kopie aus dem Repo, wird bei jeder Installation ersetzt) | root |
+| `/etc/quickscan/config.env` | Konfiguration | root:quickscan 0640 |
+| `/var/lib/quickscan/quickscan.db` | SQLite-Datenbank | quickscan |
+| `/var/lib/quickscan/settings.json` | Einstellungen aus dem Admin-Bereich | quickscan 0600 |
+| `/srv/quickscan/` | Samba-Freigabe mit den CSV-Dateien | quickscan, 2775 |
+| `~/.cache/quickscan-kiosk.log` | Log des Kiosk-Skripts | Pi-Benutzer |
+| `~/.config/quickscan-chromium/` | Chromium-Profil des Kiosks | Pi-Benutzer |
+
+Dienste:
+
+* `quickscan.service` läuft als Systembenutzer `quickscan` (Gruppe `input` für den Scanner). Log: `journalctl -u quickscan -f`.
+* `quickscan-kiosk.service` gibt es nur ohne Desktop. Er startet `cage` mit Chromium auf tty1 als Pi-Benutzer.
+* Mit Desktop startet stattdessen `~/.config/autostart/quickscan-kiosk.desktop` das Kiosk-Skript.
+
+Ein Update ist immer `git pull && sudo bash install.sh`. Der Installer ist idempotent und lässt Konfiguration, Einstellungen und Liste in Ruhe.
+
+---
+
+## 4. Threads im Dienst
+
+| Thread | Aufgabe | Takt |
+|---|---|---|
+| HTTP-Server (`ThreadingHTTPServer`) | ein Thread pro Anfrage | – |
+| `_retry_loop` | beim Start alle Einträge ohne sicheren Namen neu nachschlagen, danach fehlende Namen (`pending`, `offline`, `cached`) nachladen | `RETRY_SECONDS`, sofort bei `wake` |
+| `_health_loop` | easyjob anpingen (für die LED), bei „wieder online“ `_retry_loop` wecken | `HEALTH_SECONDS` |
+| `ScannerReader._run` | Eingabegeräte lesen, alle 3 s nach neuen Geräten suchen | laufend |
+| `_resolve` (kurzlebig) | Namen für einen frisch gescannten Code holen | pro Scan |
+
+Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.lock` (RLock, Datenbank), `EasyjobClient._lock` (Token und Anfragen), `Settings.lock`.
+
+---
+
+## 5. HTTP-Schnittstelle
+
+| Methode | Pfad | Zweck | Schutz |
+|---|---|---|---|
+| GET | `/` | Vollbild-Anzeige | – |
+| GET | `/admin` | Admin-Bereich | – |
+| GET | `/api/state` | Liste und Status für die Anzeige | – |
+| GET | `/quickscan_liste.csv` | aktuelle Liste als CSV | – |
+| POST | `/api/scan` | `{"barcode": "…"}`, Ergebnis `added`, `removed`, `ignored` oder `cleared` | nur vom Pi selbst* |
+| POST | `/api/clear` | Liste leeren | nur vom Pi selbst* |
+| GET | `/api/admin/session` | angemeldet? Admin eingerichtet? | – |
+| POST | `/api/admin/login` | `{"password": "…"}`, setzt Cookie `qs_admin` | – |
+| POST | `/api/admin/logout` | abmelden | Sitzung |
+| GET/POST | `/api/admin/settings` | Einstellungen lesen/speichern (Teil-Updates erlaubt) | Sitzung |
+| POST | `/api/admin/test` | Verbindungstest mit Formularwerten, optional mit Barcode | Sitzung |
+| GET | `/api/admin/scanner` | erkannte Geräte, letzte Eingaben, Layout-Hinweis | Sitzung |
+| POST | `/api/admin/password` | `{"old": "…", "new": "…"}` | Sitzung |
+| POST | `/api/admin/clear` | Liste leeren (mit Archiv) | Sitzung |
+
+\* außer `ALLOW_REMOTE_SCAN=1`. Alle POSTs müssen `Content-Type: application/json` haben (Schutz gegen CSRF). Das Cookie ist `HttpOnly` und `SameSite=Strict` und gilt 8 Stunden (`SESSION_HOURS`).
+
+Felder von `/api/state`: `version`, `title`, `items[]` (`barcode`, `name`, `status`, `scanned_at`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type`, `barcode`, `name`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`.
+
+---
+
+## 6. Datenbank und Statuswerte
+
+`/var/lib/quickscan/quickscan.db` (SQLite im WAL-Modus):
+
+| Tabelle | Spalten | Zweck |
+|---|---|---|
+| `items` | `barcode` (PK), `name`, `status`, `scanned_at` | aktuelle Liste |
+| `cache` | `barcode` (PK), `name`, `updated_at` | Artikelnamen, damit es auch offline Namen gibt |
+| `log` | `id`, `ts`, `action`, `barcode`, `name` | jede Aktion (rein, raus, geleert, korrigiert) |
+| `meta` | `key` (PK), `value` | interne Versionen, z. B. `cache_version` |
+
+Statuswerte eines Listeneintrags:
+
+| Status | Bedeutung | Anzeige | wird nachgeladen? |
+|---|---|---|---|
+| `pending` | Name wird gerade geladen | „lädt …“ | ja |
+| `ok` | Name aus easyjob | nur der Name | nein |
+| `cached` | easyjob offline, Name aus dem Cache | „aus Cache“ | ja |
+| `offline` | easyjob offline, kein Name bekannt | „easyjob offline“ | ja |
+| `unknown` | easyjob kennt den Barcode nicht | rot „UNBEKANNT“ | nur beim Neustart oder nach geänderten Einstellungen |
+
+Wird das Format der Cache-Namen ungültig (wie beim Umstieg auf echte Artikelnamen), erhöht man `Store.CACHE_VERSION`. Beim nächsten Start wird der Cache dann geleert.
+
+CSV-Dateien in `/srv/quickscan`: Semikolon als Trenner, UTF-8 mit BOM (Excel), atomar geschrieben über eine `.tmp`-Datei. Die `.tmp`-Dateien blendet Samba per `veto files` aus.
+
+---
+
+## 7. Einstellungen und ihr Vorrang
+
+1. **`settings.json`** (im Admin-Bereich gespeichert) – gewinnt immer.
+2. **`/etc/quickscan/config.env`** – wird von `quickscan.py` wörtlich gelesen (nicht über systemd, damit `$`, `"` und `\` in Passwörtern erhalten bleiben).
+3. **Standardwerte** im Code (`Config.__init__`).
+
+Nur die Schlüssel in `settings.EDITABLE` sind im Admin-Bereich änderbar. Das Admin-Passwort steht beim ersten Mal als `ADMIN_PASSWORD` in `config.env`. Sobald es im Admin-Bereich geändert wird, steht nur noch ein PBKDF2-Hash (`admin_password_hash`) in `settings.json`, und der Wert aus `config.env` wird ignoriert.
+
+---
+
+## 8. easyjob: so antwortet der echte Server
+
+Alle Aufrufe tragen den Header `ej-webapi-client: ThirdParty`. Anmeldung mit `POST /token` (`grant_type=password`, `username`, `password`). Das Bearer-Token wird wiederverwendet. Bei HTTP 401 meldet sich der Client einmal neu an.
+
+`GET /api.json/Common/BarcodeSearch?id=<Code>`:
+
+| Fall | Antwort | Bedeutung für Quickscan |
+|---|---|---|
+| nicht gefunden | `{"Id": 0, "eTable": 0, "Caption": "<der Code>"}` | **kein Treffer!** Die Caption ist nur ein Echo. `real_hits()` filtert das heraus |
+| Gerät | `{"Id": 658, "eTable": 10, "Caption": "1000113.00 #38 - 2150B1291 (@si658)", "Additional": {"IdStockType": 117}}` | Caption enthält Nummer und Seriennummer, **nicht** den Namen |
+| Artikel | `{"Id": …, "eTable": 2, "Caption": "Name"}` | Caption ist der Name |
+
+Reihenfolge der Namensermittlung (`EasyjobClient.lookup`):
+
+1. Treffer mit `Additional.IdStockType`: `GET /api.json/Items/Details/?id=<IdStockType>` liefert die `Caption` als Artikelname.
+2. Gerät (eTable 10) ohne IdStockType: `GET /api.json/devices/details?id=<Id>`, daraus `StockType`, dann wie 1.
+3. sonst die Caption des Treffers, wenn sie nicht nur den Code wiederholt.
+4. Notlösung: die Geräte-Caption (besser als gar nichts).
+5. kein Treffer: `GET /api.json/Items/List/?searchtext=<Code>`, nur bei **exakt** gleicher Artikelnummer.
+
+Fehlerbehandlung: Netzwerkfehler, 5xx und **fehlgeschlagene Anmeldung** ergeben `offline` (wird nachgeladen), nicht `unknown`. Sonst würde ein falsches Passwort alle Artikel als unbekannt markieren.
+
+Verbindungstest für die LED: `GET /api.json/Common/GetWebSettings`.
+
+Werkzeug zum Nachsehen: `sudo python3 /opt/quickscan/tools/easyjob_lookup.py '<barcode>'`.
+
+---
+
+## 9. Scanner direkt lesen (evdev)
+
+* `ScannerReader` überwacht alle Eingabegeräte mit Enter-Taste (Scanner und Tastaturen), ohne sie exklusiv zu belegen.
+* `KeyDecoder` setzt Tasten zu Zeichen zusammen (Umschalt, AltGr, Ziffernblock). Ein Code ist fertig bei Enter/Tab oder nach `SCANNER_END_TIMEOUT_MS` Pause (Scanner ohne Enter, z. B. Symbol ab Werk).
+* `is_scanner_speed` verwirft langsame Eingaben (`SCANNER_MAX_GAP_MS`), damit jemand an einer angesteckten Tastatur nichts auf die Liste tippt.
+* `translate(code, von, nach)` rechnet einen Code von einem Layout ins andere um. Das nutzt `_try_other_layout`. Findet easyjob den umgerechneten Code, wird der Eintrag umbenannt und das Layout dauerhaft umgestellt.
+* Im Modus `browser` läuft der Leser trotzdem mit (für die Live-Anzeige im Admin-Bereich), bucht aber nichts.
+
+---
+
+## 10. Typische Erweiterungen
+
+### Neue Einstellung im Admin-Bereich
+
+1. `app/settings.py`: Schlüssel in `EDITABLE` aufnehmen.
+2. `app/quickscan.py`: Standardwert in `Config.env_settings` (aus `config.env` gelesen), Speichern in `Quickscan.admin_save()` (Wert prüfen!), Ausgabe in `admin_settings()`.
+3. `app/static/admin.html`: Feld mit passender `id`.
+4. `app/static/admin.js`: in `formValues()` und `loadSettings()` ergänzen.
+5. `config.example.env`: Option mit Kommentar eintragen. Der Installer ergänzt neue Zeilen automatisch in bestehenden Installationen.
+6. Test in `tests/test_quickscan.py`.
+
+### Neue Option nur in config.env
+
+`Config.__init__` um `env("NAME", "Standard")` ergänzen und in `config.example.env` beschreiben. Kommentare immer in eine eigene Zeile schreiben, nie hinter den Wert.
+
+### Neuer HTTP-Endpunkt
+
+In `make_handler()` in `do_GET` oder `do_POST` bzw. `_admin_post` einen Zweig ergänzen. Admin-Endpunkte unter `/api/admin/` bekommen die Sitzungsprüfung automatisch. Endpunkt in die Liste im Kommentarblock „HTTP-Schnittstelle“ und in dieses Handbuch eintragen.
+
+### Neue CSV-Spalte
+
+`store.py`: `CSV_HEADER` und `_csv_text()` anpassen. Falls ein neues Feld gespeichert werden muss: Spalte per `ALTER TABLE` in `Store.__init__` ergänzen (bestehende Datenbanken!).
+
+### Neues Tastaturlayout
+
+`scanner_evdev.py`: Eintrag in `_LAYOUTS` (Taste auf normal/Umschalt), ggf. AltGr-Tabelle. `scanner_layout` in `admin_save()` erlauben, Option in `admin.html` ergänzen, Test in `tests/test_scanner_decoder.py`.
+
+### Anderes easyjob-Antwortformat
+
+Antwort mit `tools/easyjob_lookup.py` ansehen, in `tools/mock_easyjob.py` nachbilden, Test schreiben, dann `_name_from_search()` in `easyjob.py` erweitern. Nie schreibende Endpunkte benutzen.
+
+### Aussehen der Anzeige
+
+`style.css` (Größen in vh/vw), Texte und Töne in `app.js` (`TAGS`, `showBanner`, `beep`). Kein Build nötig. Am Pi reicht `sudo bash install.sh` und `sudo systemctl restart quickscan-kiosk`.
+
+---
+
+## 11. Testen
+
+```bash
+python3 -m unittest discover -s tests          # alle Tests (ca. 10 s)
+
+# von Hand, ohne Pi und ohne easyjob:
+python3 tools/mock_easyjob.py 8008 &
+EASYJOB_URL=http://127.0.0.1:8008 EASYJOB_USER=test EASYJOB_PASSWORD=test \
+ADMIN_PASSWORD=test123 DATA_DIR=/tmp/qs SHARE_DIR=/tmp/qs/share SCANNER_READER=0 \
+python3 app/quickscan.py
+# Browser: http://127.0.0.1:8080, Barcodes eintippen (4001, 4002, @si1, BT@si658) + Enter.
+# Mit SCANNER_READER=0 nimmt die Seite die Tastatur automatisch als Scanner an.
+```
+
+Testfälle im Mock: `4001`, `4002`, `@si1`, `12345678` (Artikel), `BT@si658` (echtes Geräteformat), `5005` (Gerät ohne IdStockType), `ART-77` (nur Artikelnummer), alles andere ist „nicht gefunden“ (Id 0).
+
+Vor jedem Commit: Tests grün, `python3 -m py_compile app/*.py`, `node --check app/static/*.js` (falls Node da ist), `bash -n install.sh kiosk/*.sh tools/*.sh`.
+
+### Dokumentation aktualisieren
+
+Die PDF-Gesamtdokumentation entsteht aus `docs/quelle/doc.html`. Im Ordner `docs/quelle` baut `python3 build.py` die Datei `docs/Quickscan-Dokumentation.pdf` neu (zwei Durchgänge, damit die Seitenzahlen im Inhaltsverzeichnis stimmen). `python3 shots.py` erzeugt die Screenshots mit dem Test-easyjob neu. Benötigt werden `playwright` mit Chromium und `pypdf`, ein anderer Chromium-Pfad geht über `CHROMIUM_PATH`. Bei neuen Funktionen bitte README, dieses Handbuch und `doc.html` mitpflegen.
+
+---
+
+## 12. Sicherheit
+
+* Admin-Passwort als PBKDF2-SHA256-Hash (200 000 Runden), Vergleich mit `hmac.compare_digest`.
+* easyjob-Passwort liegt in `settings.json` (0600) bzw. `config.env` (0640) und wird nie über die API ausgegeben.
+* `diagnose.sh` und `easyjob_lookup.py` blenden Passwörter aus. Bitte so lassen.
+* Scannen und Leeren nur vom Pi selbst (`127.0.0.1`), andere PCs dürfen nur ansehen.
+* Der Admin-Bereich läuft über unverschlüsseltes HTTP, deshalb nur im internen Netz betreiben.
+* Für easyjob einen eigenen Benutzer mit reinen Leserechten verwenden.

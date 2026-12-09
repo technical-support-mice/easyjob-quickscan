@@ -1,8 +1,26 @@
 #!/usr/bin/env python3
-"""Quickscan: barcode quick list with article names from easyjob (read-only).
+"""Quickscan – Hauptprogramm (Webserver + Scan-Logik).
 
-Scan once -> article goes onto the list. Scan again -> it comes off.
-No dialogs, nothing is booked in easyjob.
+Schnell-Entnahme-Liste fürs Lager: Ein USB-Barcodescanner am Raspberry Pi
+scannt Artikel; der Artikelname kommt aus easyjob (nur lesend).
+
+    1× scannen  -> Artikel kommt auf die Liste
+    2× scannen  -> Artikel geht wieder runter
+    Keine Rückfragen, in easyjob wird NICHTS gebucht.
+
+Aufbau (Details in ENTWICKLER.md):
+
+    scanner_evdev.py  liest den Scanner direkt  ──┐
+    Browser (app.js)  Tastatur-Fallback        ──┼─> Quickscan.scan()
+                                                 │       │
+                                                 │       ├─ store.py   Liste/Cache (SQLite) + CSV
+                                                 │       └─ easyjob.py Artikelname (GET)
+    Anzeige (index.html/app.js) ── fragt alle 0,7 s /api/state ab
+    Admin   (admin.html/admin.js) ─ /api/admin/*  (passwortgeschützt)
+
+Start: systemd-Dienst ``quickscan`` (siehe systemd/quickscan.service).
+Konfiguration: /etc/quickscan/config.env; Werte aus dem Admin-Bereich
+(/var/lib/quickscan/settings.json) haben Vorrang.
 """
 import json
 import logging
@@ -22,12 +40,19 @@ from store import Store
 
 log = logging.getLogger("quickscan")
 HERE = os.path.dirname(os.path.abspath(__file__))
-STATIC = os.path.join(HERE, "static")
-SESSION_HOURS = 8
+STATIC = os.path.join(HERE, "static")        # Weboberfläche (HTML/JS/CSS)
+SESSION_HOURS = 8                            # Gültigkeit einer Admin-Anmeldung
 
 
+# =============================================================================
+# Konfiguration lesen
+# =============================================================================
 def _read_config_file(path):
-    """Read KEY=VALUE lines literally (systemd would mangle $, quotes, backslashes)."""
+    """Liest KEY=WERT-Zeilen wörtlich ein.
+
+    Bewusst nicht über systemd (EnvironmentFile), weil systemd Zeichen wie
+    $, Anführungszeichen und Backslashes in Passwörtern verändern würde.
+    """
     values = {}
     try:
         with open(path, encoding="utf-8") as f:
@@ -41,39 +66,49 @@ def _read_config_file(path):
     return values
 
 
+# Einmal beim Start einlesen. CONFIG_FILE erlaubt eine andere Datei (Tests).
 _FILE = _read_config_file(os.environ.get("CONFIG_FILE", "/etc/quickscan/config.env"))
 
 
 def raw(name, default=""):
+    """Wert aus config.env (Vorrang) oder Umgebungsvariable, unverändert."""
     return _FILE[name] if name in _FILE else os.environ.get(name, default)
 
 
 def env(name, default=""):
+    """Wie raw(), aber ohne Leerzeichen am Anfang/Ende."""
     return raw(name, default).strip()
 
 
 def truthy(v):
+    """'1', 'true', 'ja' … -> True;  '0', 'false', 'no', 'nein', '' -> False."""
     return str(v).strip().lower() not in ("0", "false", "no", "nein", "")
 
 
 class Config:
+    """Alle Einstellungen aus config.env (Beschreibung: config.example.env).
+
+    Die Werte in ``env_settings`` sind im Admin-Bereich änderbar; dort
+    gespeicherte Werte (settings.json) überschreiben diese Vorgaben.
+    """
+
     def __init__(self):
-        self.data_dir = env("DATA_DIR", "/var/lib/quickscan")
-        self.share_dir = env("SHARE_DIR", "/srv/quickscan")
+        self.data_dir = env("DATA_DIR", "/var/lib/quickscan")      # SQLite + settings.json
+        self.share_dir = env("SHARE_DIR", "/srv/quickscan")        # Samba-Freigabe (CSV)
         self.bind = env("BIND", "0.0.0.0")
         # Scannen/Leeren nur vom Pi selbst; andere PCs dürfen die Liste nur ansehen
         self.allow_remote_scan = env("ALLOW_REMOTE_SCAN", "0") in ("1", "true", "yes")
         self.port = int(env("PORT", "8080"))
-        self.debounce_s = float(env("DEBOUNCE_SECONDS", "2"))
-        self.cache_max_age_h = float(env("CACHE_MAX_AGE_HOURS", "24"))
-        self.retry_s = float(env("RETRY_SECONDS", "30"))
-        self.health_s = float(env("HEALTH_SECONDS", "60"))
+        self.debounce_s = float(env("DEBOUNCE_SECONDS", "2"))          # Doppel-Lesung ignorieren
+        self.cache_max_age_h = float(env("CACHE_MAX_AGE_HOURS", "24"))  # Namens-Cache gilt so lange
+        self.retry_s = float(env("RETRY_SECONDS", "30"))               # fehlende Namen nachladen
+        self.health_s = float(env("HEALTH_SECONDS", "60"))             # easyjob-Prüfung für die LED
         self.clear_codes = {c.strip() for c in env("CLEAR_BARCODES", "QUICKSCAN-LEEREN").split(",")
-                            if c.strip()}
-        self.scanner_device = env("SCANNER_DEVICE")
-        self.scanner_max_gap_ms = float(env("SCANNER_MAX_GAP_MS", "60"))
-        self.scanner_end_timeout_ms = float(env("SCANNER_END_TIMEOUT_MS", "150"))
-        # editable in the admin area (settings.json wins over these)
+                            if c.strip()}                              # Barcodes zum Leeren
+        self.scanner_device = env("SCANNER_DEVICE")                    # leer = automatisch
+        self.scanner_max_gap_ms = float(env("SCANNER_MAX_GAP_MS", "60"))       # Handeingabe-Filter
+        self.scanner_end_timeout_ms = float(env("SCANNER_END_TIMEOUT_MS", "150"))  # Code ohne Enter
+        # Im Admin-Bereich änderbar (settings.json hat Vorrang vor diesen Werten)
         self.env_settings = {
             "easyjob_url": env("EASYJOB_URL"),
             "easyjob_user": env("EASYJOB_USER"),
@@ -86,7 +121,21 @@ class Config:
         self.admin_password = raw("ADMIN_PASSWORD")
 
 
+# =============================================================================
+# Anwendungslogik
+# =============================================================================
 class Quickscan:
+    """Zentrale Logik: Scans verarbeiten, Namen nachschlagen, Status liefern.
+
+    Threads:
+      * HTTP-Server (ein Thread pro Anfrage)
+      * _retry_loop   – lädt fehlende Namen nach (alle RETRY_SECONDS)
+      * _health_loop  – prüft easyjob für die Status-LED (alle HEALTH_SECONDS)
+      * ScannerReader – liest den USB-Scanner (scanner_evdev.py)
+      * kurzlebige Threads für _resolve() nach jedem neuen Scan
+    ``self.lock`` schützt die Scan-Reihenfolge (rein/raus/Doppel-Lesung).
+    """
+
     def __init__(self, cfg):
         self.cfg = cfg
         self.store = Store(cfg.data_dir, cfg.share_dir)
@@ -94,30 +143,38 @@ class Quickscan:
         self.ej = EasyjobClient("", "", "")
         self.apply_settings()
         self.lock = threading.Lock()
-        self.last_code, self.last_time = None, 0.0
-        self.last_event = None
-        self.wake = threading.Event()
-        self.sessions = {}  # admin session token -> expiry (epoch)
-        self._ips, self._ips_time = [], 0.0
-        self.reader = None
-        self.layout_note = ""
+        self.last_code, self.last_time = None, 0.0   # für den Doppel-Lesungs-Schutz
+        self.last_event = None                       # letzte Aktion -> Banner in der Anzeige
+        self.wake = threading.Event()                # weckt _retry_loop sofort auf
+        self.sessions = {}                           # Admin-Token -> Ablaufzeit (Epoch)
+        self._ips, self._ips_time = [], 0.0          # IP-Cache für die Fußzeile
+        self.reader = None                           # ScannerReader, falls gestartet
+        self.layout_note = ""                        # Hinweis nach automatischer Layout-Umstellung
         threading.Thread(target=self._retry_loop, daemon=True).start()
         threading.Thread(target=self._health_loop, daemon=True).start()
 
     def apply_settings(self):
+        """easyjob-Client mit den aktuellen Einstellungen (neu) konfigurieren."""
         s = self.settings
         self.ej.configure(s.get("easyjob_url"), s.get("easyjob_user"),
                           s.get("easyjob_password"), truthy(s.get("easyjob_verify_tls")))
 
-    # ---- scanning ---------------------------------------------------------
+    # ---- Scannen --------------------------------------------------------------
     def scan(self, raw):
+        """Einen gescannten Code verarbeiten (Einstiegspunkt für alle Scan-Quellen).
+
+        Ablauf: Doppel-Lesung? -> ignorieren. Lösch-Barcode? -> Liste archivieren
+        und leeren. Schon auf der Liste? -> entfernen. Sonst hinzufügen und den
+        Namen im Hintergrund aus easyjob holen (oder frisch aus dem Cache nehmen).
+        Rückgabe: {"result": "added"|"removed"|"ignored"|"cleared"|"empty", ...}
+        """
         code = "".join(ch for ch in (raw or "") if ch.isprintable()).strip()
         if not code:
             return {"result": "empty"}
         with self.lock:
             now = time.monotonic()
             if code == self.last_code and now - self.last_time < self.cfg.debounce_s:
-                return {"result": "ignored", "barcode": code}  # accidental double scan
+                return {"result": "ignored", "barcode": code}  # versehentliche Doppel-Lesung
             self.last_code, self.last_time = code, now
 
             if code in self.cfg.clear_codes:
@@ -134,6 +191,7 @@ class Quickscan:
             self.store.add(code, name, status)
             self._event("added", code, name)
 
+        # Cache-Name frisch genug? Dann sofort fertig, sonst bei easyjob nachfragen.
         fresh = name and updated and \
             datetime.now() - datetime.fromisoformat(updated) < timedelta(hours=self.cfg.cache_max_age_h)
         if fresh:
@@ -143,11 +201,18 @@ class Quickscan:
         return {"result": "added", "barcode": code, "name": name}
 
     def clear_list(self, code=""):
+        """Liste ins Archiv der Freigabe kopieren und leeren. Aufrufer hält self.lock."""
         archive = self.store.clear()
         self._event("cleared", code, os.path.basename(archive) if archive else "")
         return archive
 
     def _resolve(self, code):
+        """Artikelname für einen Listeneintrag holen und speichern.
+
+        Status danach: ok (Name aus easyjob), unknown (easyjob kennt ihn nicht),
+        cached (easyjob offline, Name aus Cache) oder offline (kein Name).
+        cached/offline werden von _retry_loop später erneut versucht.
+        """
         status, name = self.ej.lookup(code)
         if status == UNKNOWN:
             fixed = self._try_other_layout(code)
@@ -158,25 +223,30 @@ class Quickscan:
             self.store.update_name(code, name, "ok")
         elif status == UNKNOWN:
             self.store.update_name(code, None, "unknown")
-        else:  # OFFLINE: keep cached name if there is one, retry later
+        else:  # OFFLINE: vorhandenen Cache-Namen behalten, später erneut versuchen
             cached, _ = self.store.cached_name(code)
             self.store.update_name(code, cached, "cached" if cached else "offline")
         ev = self.last_event
         if ev and ev["barcode"] == code and ev["type"] == "added":
-            ev["name"] = name or ev["name"]
+            ev["name"] = name or ev["name"]   # Banner in der Anzeige mit Namen aktualisieren
             ev["status"] = status
 
     def _try_other_layout(self, code):
-        """Unknown code: maybe the scanner uses another keyboard layout than set
-        (e.g. '"si1' instead of '@si1'). Try the other layout; if easyjob knows that
-        code, correct the list entry and switch the scanner layout for good."""
+        """Unbekannter Code: Vielleicht steht der Scanner auf einem anderen
+        Tastaturlayout als eingestellt (z. B. ``"si1`` statt ``@si1``).
+
+        Probiert die Übersetzung ins andere Layout (de <-> us). Kennt easyjob
+        diesen Code, wird der Listeneintrag korrigiert und – im evdev-Modus –
+        das Scanner-Layout dauerhaft umgestellt. Rückgabe (code, status, name)
+        oder None.
+        """
         try:
             from scanner_evdev import translate
         except Exception:
             return None
         current = self.settings.get("scanner_layout") or "de"
-        for src, dst in ((current, "us" if current == "de" else "de"),
-                         ("us" if current == "de" else "de", current)):
+        other = "us" if current == "de" else "de"
+        for src, dst in ((current, other), (other, current)):
             alt = translate(code, src, dst)
             if alt == code:
                 continue
@@ -199,12 +269,13 @@ class Quickscan:
         return None
 
     def resolve_all(self):
-        """After new credentials: look up every item on the list again."""
+        """Alle Einträge neu nachschlagen (nach neuen Zugangsdaten oder Layout)."""
         for it in self.store.items():
             self._resolve(it["barcode"])
 
     def _retry_loop(self):
-        # after a restart/update: look up everything that has no name yet once more
+        """Hintergrund: fehlende Namen nachladen, sobald easyjob erreichbar ist."""
+        # Nach Neustart/Update: alles ohne Namen einmal neu nachschlagen
         time.sleep(2)
         for code in self.store.by_status("unknown", "offline", "pending", "cached"):
             self._resolve(code)
@@ -214,17 +285,24 @@ class Quickscan:
             for code in self.store.pending():
                 self._resolve(code)
 
-    # ---- scanner ----------------------------------------------------------
+    # ---- Scanner ---------------------------------------------------------------
     def scanner_mode(self):
+        """'evdev' (Dienst liest den Scanner direkt) oder 'browser' (Tastatur im Browser)."""
         return "browser" if self.settings.get("scanner_mode") == "browser" else "evdev"
 
     def browser_scanner(self):
-        """Browser collects keystrokes if chosen, or as fallback when the direct reader cannot run."""
+        """Soll die Anzeige (app.js) Tastendrücke als Scans annehmen?
+
+        Ja im Modus 'browser' – und als Notlösung, wenn der direkte Leser
+        nicht läuft oder kein Gerät findet.
+        """
         if self.scanner_mode() == "browser":
             return True
         return self.reader is None or bool(self.reader.status()["error"]) and not self.reader.devices
 
     def start_scanner_reader(self):
+        """Direkten Scanner-Leser starten (läuft immer mit, auch im Browser-Modus,
+        damit der Admin-Bereich die Rohdaten anzeigen kann)."""
         try:
             from scanner_evdev import ScannerReader
         except Exception as e:  # pragma: no cover
@@ -240,6 +318,7 @@ class Quickscan:
         self.reader.start()
 
     def scanner_status(self):
+        """Daten für den Abschnitt „Scanner“ im Admin-Bereich."""
         st = self.reader.status() if self.reader else {"devices": [], "recent": [],
                                                         "error": "Scanner-Leser nicht gestartet"}
         st.update(mode=self.scanner_mode(), layout=self.settings.get("scanner_layout") or "de",
@@ -247,17 +326,18 @@ class Quickscan:
                   browser_fallback=self.scanner_mode() == "evdev" and self.browser_scanner())
         return st
 
+    # ---- Status für die Anzeige -------------------------------------------------
     def _health_loop(self):
-        """Check easyjob regularly so the status LED is right even without scans."""
+        """easyjob regelmäßig prüfen, damit die LED auch ohne Scans stimmt."""
         while True:
             was = self.ej.online
             self.ej.ping()
             if self.ej.online and was is False:
-                self.wake.set()  # back online -> fill in missing names now
+                self.wake.set()  # wieder online -> fehlende Namen sofort nachladen
             time.sleep(self.cfg.health_s)
 
     def ip_addresses(self):
-        """Current IPv4 addresses of the Pi (cached for 15 s)."""
+        """Aktuelle IPv4-Adressen des Pi für die Fußzeile (15 s zwischengespeichert)."""
         if time.monotonic() - self._ips_time < 15:
             return self._ips
         ips = []
@@ -271,7 +351,7 @@ class Quickscan:
                                 "ip": parts[parts.index("inet") + 1].split("/")[0]})
         except Exception:
             pass
-        if not ips:  # fallback: address used for the default route
+        if not ips:  # Notlösung: Adresse der Standardroute
             try:
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
                     sk.connect(("10.255.255.255", 1))
@@ -282,13 +362,15 @@ class Quickscan:
         return ips
 
     def _event(self, typ, code, name):
+        """Letzte Aktion merken (added/removed/cleared) – die Anzeige zeigt daraus das Banner."""
         self.last_event = {"type": typ, "barcode": code, "name": name,
                            "id": time.time(), "status": None}
 
     def state(self):
+        """Antwort für GET /api/state – alles, was die Vollbild-Anzeige braucht."""
         items = self.store.items()
         return {
-            "version": self.store.version,
+            "version": self.store.version,           # ändert sich bei jeder Listenänderung
             "title": self.settings.get("title"),
             "items": items,
             "count": len(items),
@@ -303,8 +385,9 @@ class Quickscan:
             "port": self.cfg.port,
         }
 
-    # ---- admin ------------------------------------------------------------
+    # ---- Admin-Bereich ------------------------------------------------------------
     def new_session(self):
+        """Neue Admin-Sitzung (zufälliges Token, gültig SESSION_HOURS)."""
         now = time.time()
         self.sessions = {t: e for t, e in self.sessions.items() if e > now}
         token = secrets.token_urlsafe(32)
@@ -315,6 +398,8 @@ class Quickscan:
         return bool(token) and self.sessions.get(token, 0) > time.time()
 
     def admin_settings(self):
+        """Einstellungen für das Admin-Formular. Das easyjob-Passwort wird nie
+        herausgegeben, nur ob eines gespeichert ist."""
         s = self.settings
         return {
             "easyjob_url": s.get("easyjob_url") or "",
@@ -329,7 +414,7 @@ class Quickscan:
         }
 
     def _client_from(self, data):
-        """Client from form values; empty password = keep the stored one."""
+        """Test-Client aus Formularwerten; leeres Passwort = gespeichertes verwenden."""
         s = self.settings
         pw = data.get("easyjob_password") or s.get("easyjob_password") or ""
         return EasyjobClient(str(data.get("easyjob_url", s.get("easyjob_url") or "")),
@@ -337,7 +422,7 @@ class Quickscan:
                              pw, truthy(data.get("easyjob_verify_tls", True)))
 
     def admin_save(self, data):
-        """Save the fields that were sent (partial updates allowed)."""
+        """Gesendete Felder speichern (Teil-Updates erlaubt) und sofort anwenden."""
         values = {}
         if "easyjob_url" in data:
             url = str(data["easyjob_url"]).strip().rstrip("/")
@@ -346,7 +431,7 @@ class Quickscan:
             values["easyjob_url"] = url
         if "easyjob_user" in data:
             values["easyjob_user"] = str(data["easyjob_user"]).strip()
-        if data.get("easyjob_password"):
+        if data.get("easyjob_password"):  # leer = Passwort behalten
             values["easyjob_password"] = str(data["easyjob_password"])
         if "easyjob_verify_tls" in data:
             values["easyjob_verify_tls"] = truthy(data["easyjob_verify_tls"])
@@ -374,22 +459,45 @@ class Quickscan:
         return {"saved": True, "ok": ok, "messages": msgs}
 
     def admin_test(self, data):
+        """Verbindungstest mit (noch nicht gespeicherten) Formularwerten."""
         ok, msgs = check_connection(self._client_from(data), str(data.get("barcode", "")).strip())
         return {"ok": ok, "messages": msgs}
 
 
-# ---- HTTP -------------------------------------------------------------------
+# =============================================================================
+# HTTP-Schnittstelle
+# =============================================================================
+#   GET  /                      Vollbild-Anzeige (static/index.html)
+#   GET  /admin                 Admin-Bereich (static/admin.html)
+#   GET  /api/state             Liste + Status für die Anzeige
+#   GET  /quickscan_liste.csv   aktuelle Liste als CSV
+#   POST /api/scan              {"barcode": "..."}  – nur vom Pi selbst*
+#   POST /api/clear             Liste leeren        – nur vom Pi selbst*
+#   GET  /api/admin/session     angemeldet?
+#   POST /api/admin/login       {"password": "..."} -> Cookie qs_admin
+#   POST /api/admin/logout
+#   GET  /api/admin/settings    Formularwerte          (Anmeldung nötig)
+#   POST /api/admin/settings    speichern              (Anmeldung nötig)
+#   POST /api/admin/test        Verbindungstest        (Anmeldung nötig)
+#   GET  /api/admin/scanner     Scanner-Status/Rohdaten (Anmeldung nötig)
+#   POST /api/admin/password    {"old","new"}          (Anmeldung nötig)
+#   POST /api/admin/clear       Liste leeren           (Anmeldung nötig)
+#   * außer ALLOW_REMOTE_SCAN=1
+# POST-Anfragen müssen JSON sein (Schutz gegen CSRF über fremde Webseiten).
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 LOCAL = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
 
 def make_handler(app):
+    """Erzeugt die Request-Handler-Klasse, die auf die Quickscan-Instanz ``app`` zugreift."""
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             log.debug("%s " + fmt, self.address_string(), *args)
 
         def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
+            """Antwort senden; dict/list wird als JSON verschickt."""
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
@@ -426,6 +534,7 @@ def make_handler(app):
                     return self._send(200, f.read(), "text/csv; charset=utf-8")
             if path in ("/admin", "/admin/"):
                 path = "/admin.html"
+            # statische Dateien – realpath verhindert Zugriffe außerhalb von static/
             name = "index.html" if path == "/" else path.lstrip("/")
             full = os.path.realpath(os.path.join(STATIC, name))
             if not full.startswith(STATIC + os.sep) or not os.path.isfile(full):
@@ -436,7 +545,7 @@ def make_handler(app):
 
         def do_POST(self):
             path = self.path.split("?")[0]
-            # only JSON bodies: a plain HTML form on another site cannot send these (CSRF)
+            # Nur JSON: ein HTML-Formular einer fremden Seite kann das nicht senden (CSRF)
             if "application/json" not in self.headers.get("Content-Type", ""):
                 return self._send(415, {"error": "JSON erwartet"})
             length = int(self.headers.get("Content-Length") or 0)
@@ -461,6 +570,7 @@ def make_handler(app):
             self._send(404, {"error": "not found"})
 
         def _admin_post(self, path, data):
+            """Alle POST-Aufrufe unter /api/admin/ (außer login: nur mit gültiger Sitzung)."""
             if path == "/api/admin/login":
                 if not app.settings.admin_enabled:
                     return self._send(403, {"error": "Kein Admin-Passwort gesetzt. "
@@ -472,7 +582,7 @@ def make_handler(app):
                         "Set-Cookie": f"qs_admin={token}; Path=/; HttpOnly; SameSite=Strict; "
                                       f"Max-Age={SESSION_HOURS * 3600}"})
                 log.warning("Falsches Admin-Passwort von %s", self.client_address[0])
-                time.sleep(1.5)  # slow down guessing
+                time.sleep(1.5)  # Raten bremsen
                 return self._send(401, {"error": "Passwort falsch"})
 
             if not self._is_admin():
@@ -503,13 +613,16 @@ def make_handler(app):
     return Handler
 
 
+# =============================================================================
+# Start
+# =============================================================================
 def main():
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = Config()
     app = Quickscan(cfg)
     if env("SCANNER_READER", "1") != "0":
-        app.start_scanner_reader()  # always on: also shows raw scans in the admin area
+        app.start_scanner_reader()  # immer an: zeigt Rohdaten auch im Admin-Bereich
     if not app.ej.configured:
         log.warning("easyjob nicht eingerichtet - Zugangsdaten im Admin-Bereich /admin eintragen")
     if not app.settings.admin_enabled:

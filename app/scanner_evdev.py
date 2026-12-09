@@ -1,13 +1,25 @@
-"""Read USB barcode scanners directly from the kernel (SCANNER_MODE=evdev).
+"""USB-Barcodescanner direkt vom Linux-Kernel lesen (SCANNER_MODE=evdev).
 
-Works no matter which window has focus and which keyboard layout the
-display (cage/desktop) uses. All keyboard-like input devices are watched;
-new or re-plugged scanners are picked up automatically.
+Warum: Im Vollbild-Kiosk (cage) kamen die Tastatureingaben des Scanners nicht
+zuverlässig bei der Webseite an. Der Dienst liest den Scanner deshalb selbst –
+unabhängig davon, welches Fenster aktiv ist und welches Tastaturlayout die
+Anzeige benutzt.
 
-Human typing on a real keyboard is ignored: scanners type a whole code in a
-few milliseconds, people need much longer (SCANNER_MAX_GAP_MS).
+So funktioniert es:
+  * Alle tastaturähnlichen Eingabegeräte (/dev/input/event*) werden überwacht;
+    neu eingesteckte Scanner werden automatisch erkannt (alle 3 s).
+  * Kein exklusiver Zugriff (kein "grab"): eine echte Tastatur bleibt nutzbar.
+  * Ein Code ist fertig bei Enter/Tab – oder nach einer kurzen Pause
+    (SCANNER_END_TIMEOUT_MS), denn viele Scanner (z. B. Symbol/Zebra ab Werk)
+    senden kein Enter.
+  * Handeingaben werden ignoriert: Scanner tippen einen Code in wenigen
+    Millisekunden, Menschen brauchen viel länger (SCANNER_MAX_GAP_MS).
+  * Tastencodes werden mit dem eingestellten Layout (de/us) in Zeichen
+    übersetzt – das Layout muss zu dem passen, auf das der Scanner
+    programmiert ist (sonst wird z. B. aus "@si1" ein '"si1').
 
-Needs the package python3-evdev and membership in the group "input".
+Voraussetzung: Paket python3-evdev, Dienst-Benutzer in der Gruppe "input".
+Testwerkzeug: tools/scantest.py zeigt die rohen Tasten.
 """
 import collections
 import logging
@@ -18,6 +30,7 @@ import time
 
 log = logging.getLogger("scanner")
 
+# Taste -> (normal, mit Shift) je Layout. Buchstaben a–z kommen in keymap() dazu.
 _LAYOUTS = {
     "de": {"KEY_1": ("1", "!"), "KEY_2": ("2", '"'), "KEY_3": ("3", "§"), "KEY_4": ("4", "$"),
            "KEY_5": ("5", "%"), "KEY_6": ("6", "&"), "KEY_7": ("7", "/"), "KEY_8": ("8", "("),
@@ -32,15 +45,18 @@ _LAYOUTS = {
            "KEY_COMMA": (",", "<"), "KEY_SEMICOLON": (";", ":"), "KEY_APOSTROPHE": ("'", '"'),
            "KEY_LEFTBRACE": ("[", "{"), "KEY_RIGHTBRACE": ("]", "}"), "KEY_BACKSLASH": ("\\", "|")},
 }
+# Deutsches Layout mit AltGr (rechte Alt-Taste), z. B. AltGr+Q = @
 _ALTGR_DE = {"KEY_Q": "@", "KEY_7": "{", "KEY_8": "[", "KEY_9": "]", "KEY_0": "}",
              "KEY_MINUS": "\\", "KEY_RIGHTBRACE": "~", "KEY_102ND": "|", "KEY_E": "€"}
+# Ziffernblock (manche Scanner senden Ziffern darüber)
 _KEYPAD = {f"KEY_KP{i}": str(i) for i in range(10)}
 _KEYPAD.update({"KEY_KPMINUS": "-", "KEY_KPPLUS": "+", "KEY_KPDOT": ".",
                 "KEY_KPSLASH": "/", "KEY_KPASTERISK": "*"})
-_END = ("KEY_ENTER", "KEY_KPENTER", "KEY_TAB")
+_END = ("KEY_ENTER", "KEY_KPENTER", "KEY_TAB")   # Tasten, die einen Code abschließen
 
 
 def keymap(layout):
+    """Vollständige Tabelle Taste -> (normal, Shift) für 'de' oder 'us'."""
     m = {"KEY_SPACE": (" ", " ")}
     for c in "abcdefghijklmnopqrstuvwxyz":
         m[f"KEY_{c.upper()}"] = (c, c.upper())
@@ -49,7 +65,7 @@ def keymap(layout):
 
 
 def _char_table(layout):
-    """char -> (key, modifier) for one layout; modifier: '', 'shift', 'altgr'."""
+    """Umkehrtabelle Zeichen -> (Taste, Modifikator) mit Modifikator '', 'shift' oder 'altgr'."""
     t = {}
     for key, (lo, up) in keymap(layout).items():
         t.setdefault(lo, (key, ""))
@@ -61,9 +77,13 @@ def _char_table(layout):
 
 
 def translate(code, src, dst):
-    """Re-interpret a code that was decoded with layout `src` as if the keys
-    had been decoded with `dst`. Example: translate('"si1', 'de', 'us') -> '@si1'
-    (scanner set to US, Pi decoding German)."""
+    """Einen mit Layout ``src`` gelesenen Code so umdeuten, als wären dieselben
+    Tasten mit Layout ``dst`` gelesen worden.
+
+    Beispiel: translate('"si1', 'de', 'us') -> '@si1'
+    (Scanner steht auf US, der Pi hat Deutsch angenommen). Wird von
+    Quickscan._try_other_layout() für die automatische Korrektur benutzt.
+    """
     if src == dst:
         return code
     table, target = _char_table(src), keymap(dst)
@@ -81,13 +101,14 @@ def translate(code, src, dst):
 
 
 class KeyDecoder:
-    """Turns key events of one device into finished codes. Pure logic, testable."""
+    """Macht aus den Tastenereignissen EINES Geräts fertige Codes.
+    Reine Logik ohne Hardware – getestet in tests/test_scanner_decoder.py."""
 
     def __init__(self, get_layout, max_gap_ms=60, end_timeout_ms=150):
-        self.get_layout = get_layout
-        self.max_gap_ms = max_gap_ms
-        # many scanners (e.g. Symbol/Zebra) send no Enter by default:
-        # a code is then finished after this pause (0 = only Enter/Tab)
+        self.get_layout = get_layout       # Funktion -> 'de'/'us' (live umschaltbar)
+        self.max_gap_ms = max_gap_ms       # langsamer = Handeingabe (0 = alles annehmen)
+        # Viele Scanner (z. B. Symbol/Zebra) senden ab Werk kein Enter:
+        # dann gilt der Code nach dieser Pause als fertig (0 = nur Enter/Tab)
         self.end_timeout_ms = end_timeout_ms
         self.reset()
 
@@ -96,8 +117,9 @@ class KeyDecoder:
         self.shift = self.altgr = False
 
     def feed(self, key, value, ts):
-        """key: evdev key name, value: 1 down / 0 up / 2 repeat, ts: seconds.
-        Returns (code, avg_gap_ms) when a code is complete, else None."""
+        """Ein Tastenereignis verarbeiten.
+        key: evdev-Name (z. B. 'KEY_A'), value: 1 gedrückt / 0 losgelassen / 2 Wiederholung,
+        ts: Zeitstempel in Sekunden. Rückgabe (code, ms_pro_zeichen) bei Enter/Tab, sonst None."""
         if key in ("KEY_LEFTSHIFT", "KEY_RIGHTSHIFT"):
             self.shift = value != 0
             return None
@@ -119,13 +141,14 @@ class KeyDecoder:
             if pair:
                 ch = pair[1 if self.shift else 0]
         if ch is not None:
-            if self.times and ts - self.times[-1] > 2.0:  # stale half code -> start over
+            if self.times and ts - self.times[-1] > 2.0:  # alter halber Code -> neu beginnen
                 self.buf, self.times = [], []
             self.buf.append(ch)
             self.times.append(ts)
         return None
 
     def _finish(self):
+        """Puffer als fertigen Code zurückgeben (mit mittlerem Tastenabstand in ms)."""
         code, times = "".join(self.buf), self.times
         self.buf, self.times = [], []
         if not code:
@@ -135,38 +158,45 @@ class KeyDecoder:
         return code, avg
 
     def deadline(self):
-        """Time at which a code without Enter is considered complete, or None."""
+        """Zeitpunkt, ab dem ein Code ohne Enter als fertig gilt (oder None)."""
         if not self.buf or not self.end_timeout_ms:
             return None
         return self.times[-1] + self.end_timeout_ms / 1000
 
     def flush_if_idle(self, now):
-        """Finish a code without Enter once the scanner has paused."""
+        """Code ohne Enter abschließen, sobald der Scanner eine Pause macht."""
         d = self.deadline()
         if d is not None and now >= d:
             return self._finish()
         return None
 
     def is_scanner_speed(self, avg_gap_ms, length):
+        """Kam der Code schnell genug für einen Scanner (und ist ≥ 2 Zeichen lang)?"""
         if not self.max_gap_ms:
             return True
         return length >= 2 and avg_gap_ms <= self.max_gap_ms
 
 
 class ScannerReader:
+    """Hintergrund-Thread, der alle Eingabegeräte liest und fertige Codes an
+    ``on_scan`` (= Quickscan.scan) weitergibt – aber nur, solange ``is_active()``
+    True ist (Modus evdev). Im Browser-Modus werden Codes nur für den
+    Admin-Bereich protokolliert (``recent``)."""
+
     def __init__(self, on_scan, get_layout, is_active, device_path="", max_gap_ms=60,
                  end_timeout_ms=150):
         self.on_scan = on_scan
         self.get_layout = get_layout
-        self.is_active = is_active          # only forward codes while SCANNER_MODE=evdev
-        self.device_path = device_path
+        self.is_active = is_active          # nur im Modus evdev weitergeben
+        self.device_path = device_path      # fest vorgegebenes Gerät (SCANNER_DEVICE) oder ""
         self.max_gap_ms = max_gap_ms
         self.end_timeout_ms = end_timeout_ms
         self.devices = {}                   # fd -> (InputDevice, KeyDecoder)
-        self.recent = collections.deque(maxlen=8)
+        self.recent = collections.deque(maxlen=8)   # letzte Eingaben für den Admin-Bereich
         self.error = None
 
     def status(self):
+        """Erkannte Geräte, letzte Eingaben und ggf. Fehlermeldung (für /api/admin/scanner)."""
         return {
             "devices": sorted({d.name for d, _ in self.devices.values()}),
             "recent": list(self.recent),
@@ -177,6 +207,8 @@ class ScannerReader:
         threading.Thread(target=self._run, daemon=True).start()
 
     def _scan_devices(self, evdev, ecodes):
+        """Neue Eingabegeräte aufnehmen. Als Tastatur gilt, was Enter, 1 und 0 kennt
+        (Mäuse u. Ä. werden so ausgeschlossen)."""
         known = {d.path for d, _ in self.devices.values()}
         paths = [self.device_path] if self.device_path else evdev.list_devices()
         for path in paths:
@@ -196,6 +228,7 @@ class ScannerReader:
                     self.error = f"{path}: {e}"
 
     def _run(self):
+        """Hauptschleife: Geräte suchen, auf Ereignisse warten (select), dekodieren."""
         try:
             import evdev
             from evdev import ecodes
@@ -217,7 +250,7 @@ class ScannerReader:
             if not self.devices:
                 time.sleep(3)
                 continue
-            # wake up early if a code without Enter is waiting to be finished
+            # früher aufwachen, wenn ein Code ohne Enter auf seinen Abschluss wartet
             deadlines = [d for d in (dec.deadline() for _, dec in self.devices.values()) if d]
             timeout = max(0.01, min(deadlines) - time.time()) if deadlines else 3
             try:
@@ -236,7 +269,7 @@ class ScannerReader:
                         res = dec.feed(name, ev.value, ev.timestamp())
                         if res:
                             self._handle(dev.name, dec, *res)
-                except OSError:  # unplugged
+                except OSError:  # Gerät abgezogen
                     log.warning("Eingabegerät getrennt: %s", dev.name)
                     del self.devices[fd]
                     try:
@@ -250,6 +283,7 @@ class ScannerReader:
                     self._handle(dev.name, dec, *res, no_enter=True)
 
     def _handle(self, devname, dec, code, avg_gap, no_enter=False):
+        """Fertigen Code prüfen (Geschwindigkeit, Modus), protokollieren, weitergeben."""
         fast = dec.is_scanner_speed(avg_gap, len(code))
         active = self.is_active()
         entry = {"time": time.strftime("%H:%M:%S"), "code": code, "device": devname,

@@ -1,17 +1,27 @@
+# Quickscan-Hauptdienst: Webserver (Anzeige, Admin, API), easyjob-Abfragen,
+# CSV auf der Freigabe und direktes Lesen des USB-Scanners.
+# Installiert nach /etc/systemd/system/quickscan.service
+# Befehle:  sudo systemctl status|restart quickscan
+#           journalctl -u quickscan -f        (Log live)
 [Unit]
 Description=Quickscan Barcode-Liste (easyjob read-only)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
+# eigener Systembenutzer ohne Login; Gruppe "input" = darf /dev/input/event* lesen (Scanner)
 User=quickscan
 Group=quickscan
 SupplementaryGroups=input
+# Konfiguration. Hinweis: quickscan.py liest die Datei zusätzlich selbst
+# wörtlich ein, damit Sonderzeichen in Passwörtern ($, \, ") nicht von
+# systemd verändert werden.
 EnvironmentFile=/etc/quickscan/config.env
 WorkingDirectory=/opt/quickscan/app
 ExecStart=/usr/bin/python3 /opt/quickscan/app/quickscan.py
 Restart=always
 RestartSec=3
+# neue Dateien gruppenschreibbar (Freigabe /srv/quickscan)
 UMask=0002
 
 [Install]

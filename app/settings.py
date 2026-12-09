@@ -1,7 +1,19 @@
-"""Settings changed in the admin area.
+"""Einstellungen aus dem Admin-Bereich.
 
-Stored in DATA_DIR/settings.json (mode 0600, owned by the service user).
-Values in this file win over /etc/quickscan/config.env.
+Gespeichert in DATA_DIR/settings.json (Standard /var/lib/quickscan/settings.json,
+Rechte 0600, gehört dem Dienst-Benutzer ``quickscan``). Werte in dieser Datei
+haben Vorrang vor /etc/quickscan/config.env.
+
+Gespeicherte Schlüssel (EDITABLE):
+    easyjob_url, easyjob_user, easyjob_password, easyjob_verify_tls,
+    title, scanner_mode (evdev|browser), scanner_layout (de|us)
+    admin_password_hash  – "salt$pbkdf2-sha256" des Admin-Passworts, sobald es
+                           im Admin-Bereich geändert wurde (sonst gilt
+                           ADMIN_PASSWORD aus config.env)
+
+Neue Einstellung hinzufügen: Schlüssel in EDITABLE eintragen, Vorgabewert in
+quickscan.Config.env_settings, Speichern in Quickscan.admin_save(), Feld in
+static/admin.html + admin.js.
 """
 import hashlib
 import hmac
@@ -15,6 +27,9 @@ EDITABLE = ("easyjob_url", "easyjob_user", "easyjob_password", "easyjob_verify_t
 
 
 class Settings:
+    """Lesen: ``get(key)`` – settings.json, sonst Vorgabe aus config.env.
+    Schreiben: ``update({...})`` – speichert sofort (atomar)."""
+
     def __init__(self, data_dir, env_defaults, env_admin_password=""):
         self.path = os.path.join(data_dir, "settings.json")
         self.env = env_defaults
@@ -37,18 +52,21 @@ class Settings:
             self._save()
 
     def _save(self):
+        """Atomar schreiben, Datei nur für den Dienst lesbar (enthält das easyjob-Passwort)."""
         tmp = self.path + ".tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(self.data, f, ensure_ascii=False, indent=1)
         os.replace(tmp, self.path)
 
-    # ---- admin password ----------------------------------------------------
+    # ---- Admin-Passwort -----------------------------------------------------------
     @property
     def admin_enabled(self):
+        """Admin-Bereich nur nutzbar, wenn ein Passwort gesetzt ist."""
         return bool(self.data.get("admin_password_hash") or self.env_admin_password)
 
     def check_admin(self, password):
+        """Passwort prüfen: zuerst gegen den Hash aus dem Admin-Bereich, sonst ADMIN_PASSWORD."""
         h = self.data.get("admin_password_hash")
         if h:
             salt, digest = h.split("$", 1)
@@ -58,6 +76,7 @@ class Settings:
         return False
 
     def set_admin_password(self, password):
+        """Neues Admin-Passwort als gesalzenen PBKDF2-Hash speichern."""
         salt = secrets.token_hex(16)
         self.update({"admin_password_hash": salt + "$" + _hash(password, salt)})
 

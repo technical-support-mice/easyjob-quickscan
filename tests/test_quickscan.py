@@ -1,5 +1,16 @@
-"""End-to-end tests: start mock easyjob + quickscan, scan via HTTP, check list & CSV.
-Run: python3 -m unittest discover -s tests"""
+"""Ende-zu-Ende-Tests (ohne Pi, ohne echtes easyjob).
+
+Jeder Test startet zwei echte Prozesse auf freien Ports:
+  * tools/mock_easyjob.py  – nachgebauter easyjob-Server (Benutzer/Passwort test/test)
+  * app/quickscan.py       – der Quickscan-Dienst mit Daten in einem Temp-Ordner
+und spricht dann über HTTP mit dem Dienst, genau wie Anzeige und Admin-Seite.
+Das direkte Scanner-Lesen (evdev) ist hier nicht beteiligt; Scans gehen über
+POST /api/scan.
+
+Aufruf im Repo-Ordner:   python3 -m unittest discover -s tests
+Neuen easyjob-Fall testen: Antwort in tools/mock_easyjob.py ergänzen und hier
+einen test_…-Fall schreiben.
+"""
 import csv
 import json
 import os
@@ -15,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def free_port():
+    """Freien TCP-Port vom Betriebssystem holen."""
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     p = s.getsockname()[1]
@@ -23,6 +35,7 @@ def free_port():
 
 
 def wait_port(port, t=10):
+    """Warten, bis auf dem Port ein Server lauscht (max. t Sekunden)."""
     end = time.time() + t
     while time.time() < end:
         try:
@@ -34,6 +47,8 @@ def wait_port(port, t=10):
 
 
 class QuickscanTest(unittest.TestCase):
+    """Startet pro Test einen frischen Dienst + Mock-easyjob."""
+
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.ej_port, self.qs_port = free_port(), free_port()
@@ -52,6 +67,7 @@ class QuickscanTest(unittest.TestCase):
         wait_port(self.qs_port)
 
     def start_mock(self):
+        """Mock-easyjob (neu) starten – auch um "easyjob wieder da" zu simulieren."""
         self.mock = subprocess.Popen([sys.executable, os.path.join(ROOT, "tools", "mock_easyjob.py"),
                                       str(self.ej_port)], stdout=subprocess.DEVNULL,
                                      stderr=subprocess.DEVNULL)
@@ -64,16 +80,19 @@ class QuickscanTest(unittest.TestCase):
             p.wait()
 
     def scan(self, code):
+        """Barcode scannen wie die Anzeige: POST /api/scan -> {"result": added|removed|ignored|cleared}."""
         req = urllib.request.Request(f"http://127.0.0.1:{self.qs_port}/api/scan",
                                      data=json.dumps({"barcode": code}).encode(),
                                      headers={"Content-Type": "application/json"})
         return json.loads(urllib.request.urlopen(req).read())
 
     def state(self):
+        """Aktueller Zustand wie ihn die Anzeige abfragt (GET /api/state)."""
         return json.loads(urllib.request.urlopen(
             f"http://127.0.0.1:{self.qs_port}/api/state").read())
 
     def items_settled(self, t=5):
+        """Warten, bis kein Eintrag mehr "pending" ist; Rückgabe {barcode: eintrag}."""
         end = time.time() + t
         while time.time() < end:
             items = self.state()["items"]
@@ -83,10 +102,12 @@ class QuickscanTest(unittest.TestCase):
         return {i["barcode"]: i for i in self.state()["items"]}
 
     def csv_rows(self, name="quickscan_liste.csv"):
+        """CSV-Datei aus der (Test-)Freigabe als Zeilenliste lesen."""
         with open(os.path.join(self.tmp, "share", name), encoding="utf-8-sig") as f:
             return list(csv.reader(f, delimiter=";"))
 
     def test_toggle_names_csv(self):
+        """Grundfunktion: 1× rein, 2× raus, Doppel-Lesung ignoriert, Namen + CSV + Protokoll."""
         self.assertEqual(self.scan("4001")["result"], "added")
         self.assertEqual(self.scan("@si1")["result"], "added")
         self.assertEqual(self.scan("9999")["result"], "added")
@@ -94,9 +115,9 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(items["4001"]["name"], "Shure SM58 Mikrofon")
         self.assertEqual(items["@si1"]["status"], "ok")
         self.assertEqual(items["9999"]["status"], "unknown")
-        # second scan (not immediately repeated) removes it
+        # zweiter Scan (nicht direkt hintereinander) nimmt ihn wieder raus
         self.assertEqual(self.scan("4001")["result"], "removed")
-        # debounce: the same code twice in a row within DEBOUNCE_SECONDS is ignored
+        # Doppel-Lesung: derselbe Code direkt nochmal innerhalb DEBOUNCE_SECONDS wird ignoriert
         self.assertEqual(self.scan("4001")["result"], "ignored")
         rows = self.csv_rows()
         self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status"])
@@ -105,11 +126,12 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual([r[1] for r in log[1:]], ["rein", "rein", "rein", "raus"])
 
     def test_name_fallbacks(self):
-        # device found without caption -> name via device + item details
+        """Ersatzwege zum Namen: Geräte-Details, exakte Artikelnummer, keine Teiltreffer."""
+        # Gerät ohne Bezeichnung gefunden -> Name über Geräte- und Artikeldetails
         self.scan("5005")
-        # not a barcode in easyjob but an article number -> exact match in item search
+        # kein Barcode in easyjob, aber eine Artikelnummer -> exakter Treffer in der Artikelsuche
         self.scan("ART-77")
-        # partial number must NOT match
+        # Teil einer Nummer darf NICHT passen
         self.scan("ART-7")
         items = self.items_settled()
         self.assertEqual(items["5005"]["name"], "LED-Par 64")
@@ -117,7 +139,8 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(items["ART-7"]["status"], "unknown")
 
     def test_real_device_answer_and_layout(self):
-        # exactly what the real scanner/easyjob produced: US scanner, Pi on de
+        """Originalfall vom echten Pi: US-Scanner, Gerät eTable 10 -> Name über IdStockType."""
+        # genau das, was echter Scanner/easyjob geliefert haben: Scanner auf US, Pi auf de
         self.scan('BT"si658')
         end = time.time() + 5
         while time.time() < end and "BT@si658" not in self.items_settled():
@@ -125,12 +148,13 @@ class QuickscanTest(unittest.TestCase):
         items = self.items_settled()
         self.assertEqual(items["BT@si658"]["name"], "Shure ULXD4 Funkempfänger")
         self.assertEqual(items["BT@si658"]["status"], "ok")
-        # an unknown code (Id 0 echo) must stay unknown, never show the code as name
+        # unbekannter Code (Id 0, Code als Echo) bleibt UNBEKANNT – nie den Code als Namen zeigen
         self.scan("NOPE-1")
         self.assertEqual(self.items_settled()["NOPE-1"]["status"], "unknown")
 
     def test_layout_mismatch_corrected(self):
-        # scanner on US layout, Pi decodes German: '@si1' arrives as '"si1'
+        """Falsches Tastaturlayout wird erkannt und der Code automatisch korrigiert."""
+        # Scanner auf US, Pi dekodiert deutsch: '@si1' kommt als '"si1' an
         self.scan('"si1')
         end = time.time() + 5
         while time.time() < end and "@si1" not in self.items_settled():
@@ -141,11 +165,12 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(items["@si1"]["name"], "Barco UDM-4K15 Projektor")
         rows = self.csv_rows()
         self.assertEqual(rows[1][0], "@si1")
-        # toggling with the now-correct code removes it
+        # erneuter Scan mit dem (jetzt korrigierten) Code nimmt ihn raus
         time.sleep(0.6)
         self.assertEqual(self.scan("@si1")["result"], "removed")
 
     def test_clear_archives(self):
+        """Leeren-Barcode: Liste wird archiviert und geleert."""
         self.scan("4002")
         self.items_settled()
         self.assertEqual(self.scan("QUICKSCAN-LEEREN")["result"], "cleared")
@@ -155,21 +180,22 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(len(self.csv_rows()), 1)
 
     def test_offline_cache_and_retry(self):
+        """easyjob weg: Namen aus dem Cache bzw. "offline"; easyjob zurück: Namen werden nachgeladen."""
         self.scan("4001")
         self.items_settled()
         time.sleep(0.6)
-        self.scan("4001")  # remove again; name now cached
+        self.scan("4001")  # wieder raus; Name ist jetzt im Cache
         self.mock.terminate()
         self.mock.wait()
         time.sleep(0.6)
         self.scan("4001")
-        self.scan("4002")  # never seen -> no name while offline
+        self.scan("4002")  # nie gesehen -> offline kein Name
         items = self.items_settled()
         self.assertEqual(items["4001"]["name"], "Shure SM58 Mikrofon")
         self.assertEqual(items["4001"]["status"], "cached")
         self.assertEqual(items["4002"]["status"], "offline")
         self.assertEqual(self.state()["easyjob"], "offline")
-        self.start_mock()  # easyjob back -> retry loop fills in names
+        self.start_mock()  # easyjob wieder da -> _retry_loop trägt die Namen nach
         end = time.time() + 6
         while time.time() < end and self.items_settled()["4002"]["status"] != "ok":
             time.sleep(0.3)
@@ -178,14 +204,16 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(items["4001"]["status"], "ok")
 
     def test_static_and_paths(self):
+        """Statische Dateien werden ausgeliefert, Pfad-Tricks (../) nicht."""
         html = urllib.request.urlopen(f"http://127.0.0.1:{self.qs_port}/").read().decode()
         self.assertIn("Quickscan", html)
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(f"http://127.0.0.1:{self.qs_port}/../store.py")
 
 
-    # ---- admin area ----
+    # ---- Admin-Bereich ----
     def post(self, path, body, cookie=None, ctype="application/json"):
+        """POST mit JSON (optional mit Sitzungs-Cookie); liefert (Status, Antwort, Cookie)."""
         req = urllib.request.Request(f"http://127.0.0.1:{self.qs_port}{path}",
                                      data=json.dumps(body).encode(),
                                      headers={"Content-Type": ctype, **({"Cookie": cookie} if cookie else {})})
@@ -196,39 +224,42 @@ class QuickscanTest(unittest.TestCase):
             return e.code, json.loads(e.read() or b"{}"), e.headers
 
     def login(self, pw="geheim1"):
+        """Am Admin-Bereich anmelden (Test-Passwort aus setUp) und Cookie zurückgeben."""
         code, data, headers = self.post("/api/admin/login", {"password": pw})
         cookie = headers.get("Set-Cookie", "").split(";")[0] if code == 200 else None
         return code, cookie
 
     def test_admin_requires_login(self):
+        """Admin-Endpunkte ohne Anmeldung gesperrt; nur JSON-POSTs erlaubt."""
         self.assertEqual(self.post("/api/admin/settings", {"easyjob_url": "x"})[0], 401)
         self.assertEqual(self.login("falsch")[0], 401)
         with self.assertRaises(urllib.error.HTTPError) as cm:
             urllib.request.urlopen(f"http://127.0.0.1:{self.qs_port}/api/admin/settings")
         self.assertEqual(cm.exception.code, 401)
-        # non-JSON posts are refused (CSRF protection)
+        # POSTs ohne JSON werden abgelehnt (Schutz gegen CSRF)
         self.assertEqual(self.post("/api/scan", {"barcode": "1"}, ctype="text/plain")[0], 415)
 
     def test_admin_change_credentials_live(self):
+        """easyjob-Zugang im Admin ändern: Test, Speichern, falsche/richtige Daten, keine Passwort-Ausgabe."""
         code, cookie = self.login()
         self.assertEqual(code, 200)
-        # wrong password -> test fails with a clear message, nothing saved
+        # falsches Passwort -> Test schlägt mit klarer Meldung fehl, nichts gespeichert
         code, data, _ = self.post("/api/admin/test", {"easyjob_url": f"http://127.0.0.1:{self.ej_port}",
                                   "easyjob_user": "test", "easyjob_password": "nope"}, cookie)
         self.assertFalse(data["ok"])
         self.assertIn("Passwort", data["messages"][0])
-        # unreachable address
+        # nicht erreichbare Adresse
         code, data, _ = self.post("/api/admin/test", {"easyjob_url": "http://127.0.0.1:1",
                                   "easyjob_user": "test"}, cookie)
         self.assertFalse(data["ok"])
         self.assertIn("nicht erreichbar", data["messages"][0])
-        # save broken creds -> scans resolve offline
+        # falsche Daten speichern -> Scans werden "offline" (nicht UNBEKANNT!)
         self.post("/api/admin/settings", {"easyjob_url": f"127.0.0.1:{self.ej_port}",
                   "easyjob_user": "test", "easyjob_password": "nope", "title": "Lager B"}, cookie)
         self.scan("4001")
         self.assertEqual(self.items_settled()["4001"]["status"], "offline")
         self.assertEqual(self.state()["title"], "Lager B")
-        # fix password (empty fields keep nothing else broken) -> list items resolved again
+        # Passwort korrigieren -> Einträge der Liste bekommen ihre Namen
         code, data, _ = self.post("/api/admin/settings", {"easyjob_url": f"http://127.0.0.1:{self.ej_port}",
                                   "easyjob_user": "test", "easyjob_password": "test",
                                   "title": "Lager B"}, cookie)
@@ -237,7 +268,7 @@ class QuickscanTest(unittest.TestCase):
         while time.time() < end and self.items_settled()["4001"]["status"] != "ok":
             time.sleep(0.2)
         self.assertEqual(self.items_settled()["4001"]["name"], "Shure SM58 Mikrofon")
-        # settings never return the password; empty password keeps the stored one
+        # Einstellungen geben nie das Passwort zurück; leeres Passwortfeld behält das gespeicherte
         s = json.loads(urllib.request.urlopen(urllib.request.Request(
             f"http://127.0.0.1:{self.qs_port}/api/admin/settings", headers={"Cookie": cookie})).read())
         self.assertNotIn("easyjob_password", s)
@@ -246,11 +277,12 @@ class QuickscanTest(unittest.TestCase):
                                   "easyjob_user": "test", "easyjob_password": "", "barcode": "@si1"}, cookie)
         self.assertTrue(data["ok"])
         self.assertIn("Barco", data["messages"][-1])
-        # settings.json is private
+        # settings.json darf nur der Dienst lesen (0600)
         mode = os.stat(os.path.join(self.tmp, "data", "settings.json")).st_mode & 0o777
         self.assertEqual(mode, 0o600)
 
     def test_admin_scanner_settings(self):
+        """Scanner-Modus/-Layout im Admin umstellen, ohne den easyjob-Zugang zu verändern."""
         _, cookie = self.login()
         def get(path):
             return json.loads(urllib.request.urlopen(urllib.request.Request(
@@ -258,7 +290,7 @@ class QuickscanTest(unittest.TestCase):
         st = get("/api/admin/scanner")
         self.assertEqual(st["mode"], "evdev")
         self.assertIn("recent", st)
-        # partial save: only scanner fields, easyjob settings stay untouched
+        # Teil-Speichern: nur Scanner-Felder, easyjob-Einstellungen bleiben unverändert
         before = get("/api/admin/settings")
         code, data, _ = self.post("/api/admin/settings", {"scanner_mode": "browser",
                                                           "scanner_layout": "us"}, cookie)
@@ -270,6 +302,7 @@ class QuickscanTest(unittest.TestCase):
         self.assertTrue(self.state()["browser_scanner"])
 
     def test_admin_password_change_and_clear(self):
+        """Admin-Passwort ändern (altes gilt nicht mehr) und Liste über den Admin leeren."""
         _, cookie = self.login()
         self.assertEqual(self.post("/api/admin/password", {"old": "x", "new": "neues123"}, cookie)[0], 400)
         self.assertEqual(self.post("/api/admin/password", {"old": "geheim1", "new": "neues123"}, cookie)[0], 200)

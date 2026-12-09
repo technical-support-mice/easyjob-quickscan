@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Quickscan – Gesamtdokumentation</title>
+<style>
+@page { size: A4; margin: 20mm 18mm 20mm 18mm; }
+* { box-sizing: border-box; }
+html { font-family: "Carlito", "Liberation Sans", sans-serif; font-size: 10.6pt; color: #1f2933; line-height: 1.5; }
+body { margin: 0; }
+h1, h2, h3, h4 { font-family: "Carlito", "Liberation Sans", sans-serif; color: #111827; line-height: 1.25; }
+h2 { font-size: 20pt; margin: 0 0 10pt; padding-bottom: 5pt; border-bottom: 2.5pt solid #1e6fd9; break-after: avoid; }
+h2 .num { color: #1e6fd9; margin-right: 6pt; }
+h3 { font-size: 13.5pt; margin: 16pt 0 5pt; break-after: avoid; }
+h4 { font-size: 10.5pt; margin: 10pt 0 3pt; break-after: avoid; }
+p { margin: 0 0 7pt; }
+ul, ol { margin: 0 0 8pt; padding-left: 16pt; }
+li { margin-bottom: 2.5pt; }
+section.chapter { break-before: page; }
+code, pre, .mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 8.6pt; }
+code { background: #eef1f5; padding: 0.5pt 3pt; border-radius: 2.5pt; }
+pre { background: #f4f6f9; border: 0.6pt solid #dde2e8; border-left: 3pt solid #1e6fd9; border-radius: 3pt;
+      padding: 7pt 9pt; margin: 4pt 0 10pt; white-space: pre-wrap; line-height: 1.45; break-inside: avoid; }
+pre code { background: none; padding: 0; }
+table { width: 100%; border-collapse: collapse; margin: 4pt 0 11pt; font-size: 9.6pt; break-inside: auto; }
+th { background: #1b2028; color: #fff; text-align: left; font-weight: 600; padding: 4.5pt 6pt; }
+td { padding: 4pt 6pt; border-bottom: 0.6pt solid #dde2e8; vertical-align: top; }
+tr { break-inside: avoid; }
+tbody tr:nth-child(even) td { background: #f8f9fb; }
+td code { font-size: 8.2pt; }
+.c1 { width: 30%; }
+figure { margin: 6pt 0 12pt; break-inside: avoid; text-align: center; }
+figure img { max-width: 100%; border: 0.6pt solid #c5ccd6; border-radius: 3pt; }
+figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
+.box { border-radius: 4pt; padding: 7pt 10pt; margin: 6pt 0 11pt; break-inside: avoid; }
+.box.info { background: #eaf2fd; border-left: 3.5pt solid #1e6fd9; }
+.box.warn { background: #fff4e0; border-left: 3.5pt solid #d98a00; }
+.box.ok   { background: #e7f6ec; border-left: 3.5pt solid #1e7a3c; }
+.box.err  { background: #fdecea; border-left: 3.5pt solid #c0392b; }
+.box p:last-child, .box ul:last-child { margin-bottom: 0; }
+.box b.t { display: block; margin-bottom: 2pt; }
+.small { font-size: 8.6pt; color: #4b5563; }
+
+/* Titelseite */
+.cover { height: 250mm; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; }
+.cover .band { background: #1b2028; color: #fff; padding: 18mm 14mm 14mm; border-radius: 4pt; }
+.cover .kicker { color: #8fb8f5; font-size: 11pt; letter-spacing: 1.5pt; text-transform: uppercase; margin-bottom: 8pt; }
+.cover h1 { color: #fff; font-size: 34pt; margin: 0 0 8pt; }
+.cover .sub { font-size: 14pt; color: #c9d1db; }
+.cover .led { display: inline-block; width: 11pt; height: 11pt; border-radius: 50%; background: #2ecc5f; box-shadow: 0 0 6pt #2ecc5f; margin-right: 6pt; vertical-align: -1pt; }
+.cover .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8pt 18pt; margin: 10mm 2mm 0; }
+.cover .facts div { border-left: 3pt solid #1e6fd9; padding: 2pt 0 2pt 8pt; }
+.cover .facts b { display: block; font-size: 10.5pt; }
+.cover .meta { font-size: 9pt; color: #4b5563; border-top: 0.6pt solid #dde2e8; padding-top: 6pt; }
+.cover img { width: 82%; display: block; margin: 9mm auto 0; border-radius: 3pt; border: 0.6pt solid #c5ccd6; }
+
+/* Inhaltsverzeichnis */
+.toc { list-style: none; padding: 0; margin: 6pt 0; }
+.toc li { display: flex; align-items: baseline; margin: 0 0 4.5pt; font-size: 10.5pt; }
+.toc li.sub { margin-left: 16pt; font-size: 9.5pt; color: #374151; margin-bottom: 2.5pt; }
+.toc a { color: inherit; text-decoration: none; }
+.toc .dots { flex: 1; border-bottom: 0.8pt dotted #9aa4b2; margin: 0 5pt; transform: translateY(-3pt); }
+.toc .n { color: #1e6fd9; font-weight: 600; width: 18pt; display: inline-block; }
+
+/* Architektur-Diagramm */
+.diagram { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 8pt; margin: 8pt 0 12pt; break-inside: avoid; font-size: 9.2pt; }
+.diagram .col { display: flex; flex-direction: column; gap: 6pt; }
+.diagram .col h5 { margin: 0 0 1pt; font-size: 8pt; text-transform: uppercase; letter-spacing: .8pt; color: #66717f; text-align: center; }
+.node { border: 1pt solid #9aa4b2; border-radius: 4pt; padding: 5pt 7pt; background: #fff; }
+.node b { display: block; font-size: 9pt; }
+.node.pi { border-color: #1e6fd9; background: #eef5ff; }
+.node.core { border: 1.6pt solid #1e6fd9; background: #dce9fc; }
+.node.ext { border-color: #1e7a3c; background: #eaf7ee; }
+.node .mono { font-size: 7.8pt; color: #374151; }
+.arrow { text-align: center; color: #1e6fd9; font-size: 9pt; line-height: 1; }
+.kv { display: grid; grid-template-columns: 34% 66%; gap: 0; }
+.legend span { display: inline-block; margin-right: 12pt; }
+.sw { display: inline-block; width: 9pt; height: 9pt; border-radius: 2pt; vertical-align: -1pt; margin-right: 3pt; }
+.compact table { margin-bottom: 7pt; }
+.compact td { padding: 2.6pt 6pt; }
+.compact th { padding: 3.5pt 6pt; }
+.compact h3 { margin-top: 10pt; }
+.problem { border: 0.6pt solid #dde2e8; border-radius: 4pt; padding: 7pt 10pt 4pt; margin: 0 0 9pt; break-inside: avoid; }
+.problem h4 { margin: 0 0 4pt; }
+.problem .row { display: grid; grid-template-columns: 62pt 1fr; gap: 2pt 8pt; margin-bottom: 3pt; }
+.problem .row > span:first-child { font-weight: 600; color: #4b5563; }
+</style>
+</head>
+<body>
+
+<!-- ======================= Titelseite ======================= -->
+<div class="cover">
+  <div>
+    <div class="band">
+      <div class="kicker">Gesamtdokumentation</div>
+      <h1>Quickscan</h1>
+      <div class="sub">Schnell-Entnahme-Liste mit Barcodescanner,<br>Raspberry Pi und easyjob</div>
+      <div class="sub" style="margin-top:14pt;font-size:11pt"><span class="led"></span>1× scannen = rein · 2× scannen = raus · in easyjob wird nichts gebucht</div>
+    </div>
+    <div class="facts">
+      <div><b>Für Anwender</b>Bedienung, Admin-Bereich, Dateifreigabe und Nachbuchen</div>
+      <div><b>Für die Technik</b>Installation, Update, Konfiguration und Fehlersuche</div>
+      <div><b>Für Entwickler</b>Architektur, Schnittstellen, Datenbank und Erweiterungen</div>
+      <div><b>Erfahrungen aus der Inbetriebnahme</b>alle Probleme vom ersten Einsatz mit Ursache und Lösung</div>
+    </div>
+    <img src="anzeige.png" alt="Anzeige">
+  </div>
+  <div class="meta">
+    Stand: 9. Dezember 2026 · Quellcode: GitHub-Repository <b>technical-support-mice/easyjob-quickscan</b> (Branch <code>main</code>) ·
+    Ergänzend im Repository: <code>README.md</code> (Kurzanleitung) und <code>ENTWICKLER.md</code> (Entwickler-Handbuch).
+    Diese Dokumentation enthält bewusst keine Passwörter oder Zugangsdaten.
+  </div>
+</div>
+
+<!-- ======================= Inhalt ======================= -->
+<section class="chapter" id="toc">
+  <h2>Inhalt</h2>
+  <ul class="toc">
+    <li><a href="#s1"><span class="n">1</span>Überblick</a><span class="dots"></span>{{p:s1}}</li>
+    <li><a href="#s2"><span class="n">2</span>Hardware und Voraussetzungen</a><span class="dots"></span>{{p:s2}}</li>
+    <li><a href="#s3"><span class="n">3</span>Installation und Update</a><span class="dots"></span>{{p:s3}}</li>
+    <li><a href="#s4"><span class="n">4</span>Bedienung am Bildschirm</a><span class="dots"></span>{{p:s4}}</li>
+    <li><a href="#s5"><span class="n">5</span>Admin-Bereich</a><span class="dots"></span>{{p:s5}}</li>
+    <li><a href="#s6"><span class="n">6</span>Dateifreigabe, CSV und Nachbuchen</a><span class="dots"></span>{{p:s6}}</li>
+    <li><a href="#s7"><span class="n">7</span>easyjob-Anbindung im Detail</a><span class="dots"></span>{{p:s7}}</li>
+    <li><a href="#s8"><span class="n">8</span>Scanner</a><span class="dots"></span>{{p:s8}}</li>
+    <li><a href="#s9"><span class="n">9</span>Konfiguration</a><span class="dots"></span>{{p:s9}}</li>
+    <li><a href="#s10"><span class="n">10</span>Fehlersuche</a><span class="dots"></span>{{p:s10}}</li>
+    <li class="sub"><a href="#s10b">Probleme bei der Inbetriebnahme und ihre Lösung</a><span class="dots"></span>{{p:s10b}}</li>
+    <li><a href="#s11"><span class="n">11</span>Aufbau und Architektur</a><span class="dots"></span>{{p:s11}}</li>
+    <li><a href="#s12"><span class="n">12</span>Ändern und Erweitern</a><span class="dots"></span>{{p:s12}}</li>
+    <li><a href="#s13"><span class="n">13</span>Anhang: Pfade und Befehle</a><span class="dots"></span>{{p:s13}}</li>
+  </ul>
+
+  <div class="box info" style="margin-top:18pt">
+    <b class="t">Kurz gesagt</b>
+    <p>Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm führt eine Liste der entnommenen Artikel. Der Pi fragt bei easyjob nur den Artikelnamen zum Barcode ab und bucht nichts. Die Liste liegt als CSV-Datei auf einer Netzwerkfreigabe, damit die Artikel später in easyjob nachgebucht werden können. Eingerichtet wird alles über ein Installationsskript und einen passwortgeschützten Admin-Bereich im Browser.</p>
+  </div>
+</section>
+
+<!-- ======================= 1 Überblick ======================= -->
+<section class="chapter" id="s1">
+  <h2><span class="num">1</span>Überblick</h2>
+  <p>Quickscan ist eine Schnell-Entnahme-Liste fürs Lager. Wer einen Artikel mitnimmt, scannt ihn. Der Artikel erscheint sofort mit seinem easyjob-Namen auf dem Bildschirm. Wird er zurückgelegt oder versehentlich gescannt, scannt man ihn einfach noch einmal und er verschwindet wieder von der Liste.</p>
+
+  <h3>Was das System macht</h3>
+  <ul>
+    <li><b>1× scannen = rein, 2× scannen = raus.</b> Es gibt keine Rückfragen und keine Dialoge.</li>
+    <li><b>Nur lesender Zugriff auf easyjob.</b> Der Pi fragt ausschließlich den Artikelnamen zum Barcode ab. In easyjob wird nichts gebucht, reserviert oder verändert.</li>
+    <li><b>CSV-Datei auf einer Netzwerkfreigabe.</b> Die aktuelle Liste liegt jederzeit als <code>quickscan_liste.csv</code> auf der Freigabe <code>\\&lt;IP-des-Pi&gt;\quickscan</code>. Daraus wird später in easyjob nachgebucht.</li>
+    <li><b>Robust bei Ausfällen.</b> Ist easyjob nicht erreichbar, läuft die Liste weiter. Bekannte Namen kommen aus einem Cache, fehlende Namen werden automatisch nachgeladen, sobald easyjob wieder da ist.</li>
+    <li><b>Status auf einen Blick.</b> Eine LED oben rechts zeigt die easyjob-Verbindung, die Fußzeile zeigt die IP-Adressen des Pi und die Adressen von Admin-Bereich und Freigabe.</li>
+  </ul>
+
+  <h3>So läuft ein Scan ab</h3>
+  <ol>
+    <li>Der Scanner liest den Barcode und sendet ihn wie eine Tastatur an den Pi.</li>
+    <li>Der Quickscan-Dienst liest den Scanner direkt und erhält den Code.</li>
+    <li>Ist der Code noch nicht auf der Liste, kommt er drauf (grünes Banner „REIN“). Ist er schon drauf, wird er entfernt (oranges Banner „RAUS“).</li>
+    <li>Für neue Einträge fragt der Dienst im Hintergrund easyjob nach dem Artikelnamen und trägt ihn nach. Das dauert meist weniger als eine Sekunde.</li>
+    <li>Nach jeder Änderung wird die CSV-Datei auf der Freigabe neu geschrieben.</li>
+  </ol>
+
+  <figure>
+    <img src="anzeige-rein.png" style="width:92%" alt="Anzeige nach einem Scan">
+    <figcaption>Abbildung 1: Anzeige direkt nach einem Scan. Grünes Banner „REIN“, die neue Zeile leuchtet kurz auf. Oben rechts die easyjob-LED, unten IP-Adresse, Admin-Adresse und Freigabe.</figcaption>
+  </figure>
+
+  <h3>Grundsätze</h3>
+  <table>
+    <tr><th class="c1">Grundsatz</th><th>Bedeutung</th></tr>
+    <tr><td>easyjob nur lesen</td><td>Es gibt keinen einzigen schreibenden easyjob-Aufruf im Programm. Empfohlen ist zusätzlich ein eigener easyjob-Benutzer mit reinen Leserechten.</td></tr>
+    <tr><td>Keine Rückfragen</td><td>Jeder Scan wird sofort verarbeitet. Fehler werden angezeigt, aber nie mit einem Dialog, den jemand wegklicken müsste.</td></tr>
+    <tr><td>Keine Zusatzsoftware</td><td>Der Dienst nutzt nur Python aus Raspberry Pi OS. Es wird nichts per pip installiert, die Weboberfläche braucht keinen Build-Schritt.</td></tr>
+    <tr><td>Keine Passwörter im Klartext</td><td>Passwörter erscheinen weder im Log noch in der Diagnose, im Admin-Bereich oder in dieser Dokumentation.</td></tr>
+  </table>
+</section>
+
+<!-- ======================= 2 Hardware ======================= -->
+<section class="chapter" id="s2">
+  <h2><span class="num">2</span>Hardware und Voraussetzungen</h2>
+  <table>
+    <tr><th class="c1">Teil</th><th>Hinweis</th></tr>
+    <tr><td>Raspberry Pi 4 oder 5</td><td>ab 2 GB RAM, mit Raspberry Pi OS (Bookworm oder Trixie), <b>mit Desktop oder Lite</b>. Im Einsatz: Debian 13 „Trixie“ (Lite), Chromium 156.</td></tr>
+    <tr><td>USB-Barcodescanner</td><td>arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig. Im Einsatz: <i>Symbol Technologies 2008 Symbol Bar Code Scanner</i> auf US-Tastaturlayout, ohne Enter-Suffix.</td></tr>
+    <tr><td>Bildschirm</td><td>per HDMI. Die Anzeige passt sich jeder Auflösung an (Full HD empfohlen).</td></tr>
+    <tr><td>Netzwerk</td><td>LAN oder WLAN mit Verbindung zum easyjob-Server (WebApi, meist Port 8008, oder https).</td></tr>
+    <tr><td>easyjob-Benutzer</td><td>eigener Benutzer für die WebApi, z. B. <code>quickscan</code>, mit Leserechten auf Artikel und Geräte.</td></tr>
+    <tr><td>Optional</td><td>ausgedruckter Barcode <code>QUICKSCAN-LEEREN</code> (Code 128) zum Leeren der Liste am Arbeitsplatz.</td></tr>
+  </table>
+
+  <h3>easyjob vorbereiten</h3>
+  <ol>
+    <li>Prüfen, ob der <b>easyjob WebApi-Dienst</b> läuft: Im Browser <code>http://easyjob-server:8008/api.json/Common/GetGlobalWebSettings</code> öffnen (Servernamen anpassen). Kommt JSON zurück, ist die WebApi erreichbar.</li>
+    <li>In easyjob einen Benutzer anlegen, z. B. <code>quickscan</code>, der Artikel und Geräte nur <b>lesen</b> darf.</li>
+    <li>Adresse, Benutzer und Passwort später im Admin-Bereich eintragen (Kapitel 5). Die Adresse kann auch eine https-Adresse ohne Port sein.</li>
+  </ol>
+
+  <div class="box warn">
+    <b class="t">Tastaturlayout des Scanners</b>
+    <p>easyjob-Barcodes enthalten oft ein <code>@</code> (z. B. <code>BT@si658</code>). Auf einer US-Tastatur liegt <code>@</code> auf einer anderen Taste als auf einer deutschen. Quickscan muss deshalb wissen, auf welches Layout der Scanner eingestellt ist. Viele Scanner sind ab Werk auf US eingestellt, so auch der Scanner im Einsatz. Quickscan erkennt ein falsches Layout inzwischen selbst und stellt es automatisch um (Kapitel 8).</p>
+  </div>
+</section>
+
+<!-- ======================= 3 Installation ======================= -->
+<section class="chapter" id="s3">
+  <h2><span class="num">3</span>Installation und Update</h2>
+
+  <h3>Erstinstallation</h3>
+  <p>Auf dem Pi als normaler Benutzer (nicht als root) anmelden, per SSH oder direkt, und ausführen:</p>
+<pre><code>git clone https://github.com/technical-support-mice/easyjob-quickscan
+cd easyjob-quickscan
+sudo bash install.sh
+sudo reboot</code></pre>
+  <p>Das Repository ist privat. Für <code>git clone</code> braucht der Pi deshalb Zugriff auf GitHub (z. B. ein Zugangstoken). Alternativ kann der Ordner per USB-Stick oder <code>scp</code> auf den Pi kopiert werden.</p>
+  <p>Der Installer fragt nach:</p>
+  <ul>
+    <li>einem <b>Admin-Passwort</b> für den Admin-Bereich (Pflicht, mindestens 6 Zeichen),</li>
+    <li>optional dem <b>easyjob-Zugang</b>. Mit Enter überspringen und später bequem im Admin-Bereich eintragen,</li>
+    <li>einem <b>Passwort für die Dateifreigabe</b>. Leer lassen bedeutet Gastzugriff ohne Passwort.</li>
+  </ul>
+
+  <h3>Was der Installer einrichtet</h3>
+  <table>
+    <tr><th style="width:5%">#</th><th style="width:28%">Schritt</th><th>Details</th></tr>
+    <tr><td>1</td><td>Pakete</td><td><code>python3</code>, <code>python3-evdev</code>, <code>samba</code>, <code>curl</code>, <code>chromium</code>, ohne Desktop zusätzlich <code>cage</code></td></tr>
+    <tr><td>2</td><td>Programm</td><td>Kopie nach <code>/opt/quickscan</code>, Systembenutzer <code>quickscan</code> (Gruppe <code>input</code> für den Scanner)</td></tr>
+    <tr><td>3</td><td>Konfiguration</td><td><code>/etc/quickscan/config.env</code> anlegen bzw. um neue Optionen ergänzen. Bestehende Werte bleiben. Alte Vorgaben werden angepasst (Scanner direkt lesen, Liste im Netz ansehbar).</td></tr>
+    <tr><td>4</td><td>Dienst</td><td><code>quickscan.service</code> aktivieren, starten und prüfen</td></tr>
+    <tr><td>5</td><td>Freigabe</td><td>Samba-Freigabe <code>[quickscan]</code> auf <code>/srv/quickscan</code>, nur lesbar</td></tr>
+    <tr><td>6</td><td>Vollbild</td><td><b>ohne Desktop (Lite):</b> <code>quickscan-kiosk.service</code> startet <code>cage</code> mit Chromium direkt auf dem Bildschirm (tty1), mit unsichtbarem Mauszeiger.<br><b>mit Desktop:</b> Autostart-Eintrag für den Benutzer und Desktop-Autologin.</td></tr>
+    <tr><td>7</td><td>Ergebnis</td><td>Zusammenfassung mit Adressen von Liste, Admin-Bereich und Freigabe, ggf. Fehlerliste</td></tr>
+  </table>
+  <p>Ob ein Desktop vorhanden ist, erkennt der Installer am Programm <code>/usr/sbin/lightdm</code>. Außerdem stellt er sicher, dass die Ordner <code>~/.config</code>, <code>~/.cache</code> und <code>~/.local</code> dem Benutzer gehören, damit Chromium starten kann.</p>
+
+  <h3>Update</h3>
+<pre><code>cd ~/easyjob-quickscan
+git pull
+sudo bash install.sh</code></pre>
+  <p>Der Installer kann beliebig oft ausgeführt werden. Konfiguration, Admin-Einstellungen und die aktuelle Liste bleiben erhalten. Ein Neustart ist nach einem Update normalerweise nicht nötig, der Dienst wird neu gestartet. Bei Änderungen an der Anzeige hilft <code>sudo systemctl restart quickscan-kiosk</code>.</p>
+  <div class="box info">
+    <b class="t">„git pull“ meldet lokale Änderungen</b>
+    <p>Das passiert, wenn Dateirechte geändert wurden. Der Installer stellt Git inzwischen so ein, dass es Rechte ignoriert. Falls es trotzdem auftritt: <code>git checkout -- . &amp;&amp; git pull</code>.</p>
+  </div>
+</section>
+
+<!-- ======================= 4 Bedienung ======================= -->
+<section class="chapter" id="s4">
+  <h2><span class="num">4</span>Bedienung am Bildschirm</h2>
+  <p>Nach dem Einschalten startet die Liste automatisch im Vollbild. Eine Maus oder Tastatur wird nicht gebraucht.</p>
+
+  <h3>Scannen</h3>
+  <table>
+    <tr><th class="c1">Aktion</th><th>Ergebnis</th><th style="width:22%">Ton</th></tr>
+    <tr><td>Artikel scannen, der nicht auf der Liste ist</td><td><span class="sw" style="background:#1e7a3c"></span><b>REIN</b>: kommt oben auf die Liste, die Zeile leuchtet kurz grün</td><td>ein kurzer hoher Ton</td></tr>
+    <tr><td>Artikel scannen, der schon auf der Liste ist</td><td><span class="sw" style="background:#b5651d"></span><b>RAUS</b>: wird von der Liste entfernt</td><td>zwei Töne, fallend</td></tr>
+    <tr><td>Barcode ist in easyjob unbekannt</td><td><span class="sw" style="background:#a32020"></span>kommt rot als <b>UNBEKANNT</b> auf die Liste. Noch einmal scannen nimmt ihn wieder runter</td><td>zwei tiefe Töne</td></tr>
+    <tr><td>Barcode <code>QUICKSCAN-LEEREN</code> scannen</td><td><span class="sw" style="background:#2d5aa8"></span>Liste wird ins Archiv kopiert und geleert</td><td>drei Töne, steigend</td></tr>
+    <tr><td>Gleicher Code zweimal innerhalb von 2 Sekunden</td><td>gilt als versehentliche Doppel-Lesung und wird ignoriert</td><td>–</td></tr>
+  </table>
+  <p>Wer einen Artikel sofort wieder herausnehmen will, wartet nach dem ersten Scan kurz (Einstellung <code>DEBOUNCE_SECONDS</code>).</p>
+
+  <figure>
+    <img src="anzeige-raus.png" style="width:80%" alt="RAUS">
+    <figcaption>Abbildung 2: Zweiter Scan desselben Artikels. Oranges Banner „RAUS“, der Artikel ist von der Liste verschwunden.</figcaption>
+  </figure>
+
+  <h3>Hinweise hinter dem Artikelnamen</h3>
+  <table>
+    <tr><th class="c1">Hinweis</th><th>Bedeutung</th></tr>
+    <tr><td><i>(kein Hinweis)</i></td><td>Name kommt aktuell aus easyjob.</td></tr>
+    <tr><td>„lädt …“</td><td>Name wird gerade bei easyjob abgefragt.</td></tr>
+    <tr><td>„aus Cache“</td><td>easyjob ist offline, der Name stammt aus einer früheren Abfrage. Er wird automatisch aktualisiert.</td></tr>
+    <tr><td>„easyjob offline“</td><td>easyjob ist offline und der Name ist noch unbekannt. Er wird automatisch nachgeladen.</td></tr>
+    <tr><td>„UNBEKANNT“ (rot)</td><td>easyjob kennt diesen Barcode nicht.</td></tr>
+  </table>
+
+  <h3>Status-LED und Fußzeile</h3>
+  <p>Oben rechts zeigt eine LED die easyjob-Verbindung. Der Pi prüft sie jede Minute und bei jedem Scan.</p>
+  <p class="legend">
+    <span><span class="sw" style="background:#2ecc5f"></span><b>grün</b>: verbunden</span>
+    <span><span class="sw" style="background:#ff3b30"></span><b>rot blinkend</b>: offline</span>
+    <span><span class="sw" style="background:#e0a800"></span><b>gelb</b>: wird geprüft</span>
+    <span><span class="sw" style="background:#6b7380"></span><b>grau</b>: nicht eingerichtet</span>
+  </p>
+  <p>Steht dort „Quickscan-Dienst offline“, ist nicht easyjob, sondern der Dienst auf dem Pi selbst nicht erreichbar (z. B. kurz während eines Updates).</p>
+  <p>Die Fußzeile zeigt die <b>aktuellen IP-Adressen</b> des Pi, die Adresse des <b>Admin-Bereichs</b>, den Pfad der <b>Freigabe</b> und den <b>Gerätenamen</b>. So findet man den Pi im Netzwerk, ohne nachzusehen.</p>
+  <p>Passen nicht alle Einträge auf den Bildschirm, zeigt die letzte Zeile „… und N weitere“. Die vollständige Liste steht immer in der CSV-Datei.</p>
+
+  <h3>Liste leeren</h3>
+  <p>Den Barcode <code>QUICKSCAN-LEEREN</code> scannen oder im Admin-Bereich auf „Liste leeren“ klicken. Vorher wird die Liste als <code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code> auf der Freigabe gesichert. Den Barcode einfach als Code 128 mit dem Inhalt <code>QUICKSCAN-LEEREN</code> ausdrucken (z. B. mit einem Online-Barcode-Generator) und am Arbeitsplatz aufhängen.</p>
+</section>
+
+<!-- ======================= 5 Admin ======================= -->
+<section class="chapter" id="s5">
+  <h2><span class="num">5</span>Admin-Bereich</h2>
+  <p>Im Browser eines PCs im selben Netz <code>http://&lt;IP-des-Pi&gt;:8080/admin</code> öffnen (die Adresse steht in der Fußzeile der Anzeige) und mit dem Admin-Passwort anmelden. Die Anmeldung gilt 8 Stunden.</p>
+
+  <h3>easyjob-Verbindung</h3>
+  <figure>
+    <img src="admin-easyjob.png" style="width:68%" alt="Admin easyjob">
+    <figcaption>Abbildung 3: easyjob-Zugang, Verbindungstest und Überschrift der Anzeige.</figcaption>
+  </figure>
+  <ul>
+    <li><b>WebApi-Adresse</b>, <b>Benutzer</b>, <b>Passwort</b>: Änderungen gelten sofort, ohne Neustart. Danach werden alle Einträge der Liste neu nachgeschlagen.</li>
+    <li>Das <b>Passwort</b> wird nie angezeigt. Bleibt das Feld leer, wird das gespeicherte Passwort behalten.</li>
+    <li><b>TLS-Zertifikat prüfen</b>: nur bei https wichtig. Bei einem selbstsignierten Zertifikat ausschalten.</li>
+    <li><b>Verbindung testen</b> prüft die eingegebenen Daten, ohne sie zu speichern, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer bzw. Passwort nicht stimmen.</li>
+    <li><b>Überschrift</b>: Titel oben auf dem Bildschirm.</li>
+  </ul>
+
+  <h3>Scanner</h3>
+  <figure>
+    <img src="admin-scanner.png" style="width:68%" alt="Admin Scanner">
+    <figcaption>Abbildung 4: Scanner-Einstellungen mit erkannten Geräten und den letzten Eingaben. Die Liste aktualisiert sich alle 2 Sekunden.</figcaption>
+  </figure>
+  <ul>
+    <li><b>Eingabe</b>: „Direkt vom USB-Scanner lesen“ (empfohlen, Standard) oder „Über das Browserfenster“.</li>
+    <li><b>Tastaturlayout</b>: Deutsch oder US, passend zur Einstellung des Scanners.</li>
+    <li><b>Erkannte Eingabegeräte</b> und <b>Letzte Eingaben</b> zeigen live, was ankommt: Zeit, Code, Gerät, Tippgeschwindigkeit in ms pro Zeichen und ob der Code auf die Liste gebucht wurde. Das ist das wichtigste Werkzeug bei Scanner-Problemen.</li>
+  </ul>
+
+  <h3>Liste und Admin-Passwort</h3>
+  <ul>
+    <li><b>Liste als CSV herunterladen</b> oder <b>Liste leeren</b> (wird vorher archiviert, ein Klick genügt).</li>
+    <li><b>Admin-Passwort ändern</b>: altes und neues Passwort (mindestens 6 Zeichen) eingeben. Das neue Passwort wird nur als sicherer Hash gespeichert.</li>
+  </ul>
+
+  <div class="box warn">
+    <b class="t">Sicherheit</b>
+    <p>Der Admin-Bereich läuft über unverschlüsseltes HTTP und ist deshalb nur für das interne Netz gedacht. Von anderen PCs aus kann man die Liste ansehen, aber nicht scannen oder leeren. Das geht nur am Pi selbst oder mit Anmeldung im Admin-Bereich.</p>
+  </div>
+</section>
+
+<!-- ======================= 6 Freigabe ======================= -->
+<section class="chapter" id="s6">
+  <h2><span class="num">6</span>Dateifreigabe, CSV und Nachbuchen</h2>
+  <p>Im Windows-Explorer <code>\\&lt;IP-des-Pi&gt;\quickscan</code> öffnen, am Mac im Finder <code>smb://&lt;IP-des-Pi&gt;/quickscan</code>. Anmeldung mit dem Benutzer <code>quickscan</code> und dem Freigabe-Passwort, oder als Gast, wenn bei der Installation kein Passwort vergeben wurde. Die Freigabe ist nur lesbar.</p>
+
+  <table>
+    <tr><th class="c1">Datei</th><th>Inhalt</th></tr>
+    <tr><td><code>quickscan_liste.csv</code></td><td><b>aktuelle Liste</b>, wird nach jeder Änderung neu geschrieben</td></tr>
+    <tr><td><code>protokoll.csv</code></td><td>jede Aktion mit Zeitpunkt: <code>rein</code>, <code>raus</code>, <code>liste geleert</code>, <code>korrigiert</code> (automatische Layout-Korrektur). Wird fortgeschrieben.</td></tr>
+    <tr><td><code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code></td><td>Stand der Liste bei jedem Leeren</td></tr>
+  </table>
+
+  <h3>Aufbau der CSV-Dateien</h3>
+  <p>Trennzeichen Semikolon, Zeichensatz UTF-8 mit BOM. Excel öffnet die Dateien per Doppelklick direkt richtig, auch mit Umlauten.</p>
+<pre><code>Barcode;Artikel;Gescannt_am;Status
+BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob
+4001;Shure SM58 Mikrofon;2026-12-09 08:14:00;easyjob
+9999;;2026-12-09 08:08:00;UNBEKANNT</code></pre>
+  <table>
+    <tr><th class="c1">Spalte „Status“</th><th>Bedeutung</th></tr>
+    <tr><td><code>easyjob</code></td><td>Name aus easyjob</td></tr>
+    <tr><td><code>Cache (easyjob offline)</code></td><td>Name aus dem Cache, easyjob war nicht erreichbar</td></tr>
+    <tr><td><code>Name fehlt (easyjob offline)</code></td><td>kein Name bekannt, easyjob war nicht erreichbar</td></tr>
+    <tr><td><code>UNBEKANNT</code></td><td>easyjob kennt den Barcode nicht</td></tr>
+    <tr><td><code>wird geladen</code></td><td>Name wurde in diesem Moment abgefragt</td></tr>
+  </table>
+  <p><code>protokoll.csv</code> hat die Spalten <code>Zeitpunkt;Aktion;Barcode;Artikel</code>.</p>
+
+  <h3>Ablauf zum Nachbuchen</h3>
+  <ol>
+    <li><code>quickscan_liste.csv</code> auf der Freigabe öffnen (oder im Admin-Bereich herunterladen).</li>
+    <li>Die Artikel anhand der Barcodes in easyjob buchen.</li>
+    <li>Danach <code>QUICKSCAN-LEEREN</code> scannen. Die gebuchte Liste liegt dann zusätzlich im Ordner <code>archiv</code>.</li>
+  </ol>
+  <div class="box info"><p>Einträge mit Status <code>UNBEKANNT</code> sollten vor dem Buchen geprüft werden: Entweder ist der Barcode in easyjob nicht hinterlegt, oder es wurde etwas gescannt, das kein easyjob-Barcode ist.</p></div>
+</section>
+
+<!-- ======================= 7 easyjob ======================= -->
+<section class="chapter" id="s7">
+  <h2><span class="num">7</span>easyjob-Anbindung im Detail</h2>
+  <p>Quickscan nutzt die Protonic easyjob WebApi (Doku: <code>documenter.getpostman.com/view/17814395/UVR8onMz</code>). Jede Anfrage trägt den Header <code>ej-webapi-client: ThirdParty</code>. Es werden ausschließlich diese Aufrufe benutzt:</p>
+  <table>
+    <tr><th style="width:42%">Aufruf</th><th>Zweck</th></tr>
+    <tr><td><code>POST /token</code></td><td>Anmeldung (<code>grant_type=password</code>), liefert ein Bearer-Token. Das Token wird wiederverwendet, bei HTTP 401 wird einmal neu angemeldet.</td></tr>
+    <tr><td><code>GET /api.json/Common/BarcodeSearch?id=&lt;Code&gt;</code></td><td>Was ist dieser Barcode?</td></tr>
+    <tr><td><code>GET /api.json/Items/Details/?id=&lt;IdStockType&gt;</code></td><td>Artikelname (bei Geräten)</td></tr>
+    <tr><td><code>GET /api.json/devices/details?id=&lt;Id&gt;</code></td><td>Gerätedetails, nur falls IdStockType fehlt</td></tr>
+    <tr><td><code>GET /api.json/Items/List/?searchtext=&lt;Code&gt;</code></td><td>Ersatzsuche nach Artikelnummer (nur exakte Treffer)</td></tr>
+    <tr><td><code>GET /api.json/Common/GetWebSettings</code></td><td>Verbindungsprüfung für die Status-LED</td></tr>
+  </table>
+
+  <h3>So antwortet der echte easyjob-Server</h3>
+  <p>Diese Formate wurden bei der Inbetriebnahme am echten Server ermittelt. Sie sind der Grund für die Logik weiter unten.</p>
+  <table>
+    <tr><th style="width:17%">Fall</th><th style="width:47%">Antwort von BarcodeSearch</th><th>Bedeutung</th></tr>
+    <tr><td>nicht gefunden</td><td><code>{"Id": 0, "eTable": 0, "Caption": "&lt;der Code&gt;"}</code></td><td><b>Kein Treffer!</b> Die Caption wiederholt nur den gesuchten Code. Früher wurde das fälschlich als Artikelname angezeigt.</td></tr>
+    <tr><td>Gerät</td><td><code>{"Id": 658, "eTable": 10, "Caption": "1000113.00 #38 - 2150B1291 (@si658)", "Additional": {"IdStockType": 117}}</code></td><td>Die Caption enthält Artikelnummer, laufende Nummer und Seriennummer, aber <b>nicht</b> den Namen.</td></tr>
+    <tr><td>Artikel</td><td><code>{"Id": …, "eTable": 2, "Caption": "Name"}</code></td><td>Die Caption ist der Artikelname.</td></tr>
+  </table>
+
+  <h3>Wie der Artikelname ermittelt wird</h3>
+  <ol>
+    <li>Treffer mit <code>Additional.IdStockType</code>: <code>Items/Details?id=&lt;IdStockType&gt;</code> liefert die Caption als Artikelnamen (Beispiel: IdStockType 117 → „Shure ULXD4 Funkempfänger“).</li>
+    <li>Gerät (eTable 10) ohne IdStockType: über <code>devices/details</code> den Artikeltyp ermitteln, dann wie Schritt 1.</li>
+    <li>sonst die Caption des Treffers, sofern sie nicht nur den Code wiederholt.</li>
+    <li>Notlösung: die Geräte-Caption (Nummer und Seriennummer) statt gar nichts.</li>
+    <li>kein Treffer: Artikelsuche nach dem Code, nur bei exakt gleicher Artikelnummer.</li>
+    <li>immer noch nichts: Der Code wird im anderen Tastaturlayout umgerechnet und erneut gesucht (Kapitel 8). Erst danach gilt er als <b>UNBEKANNT</b>.</li>
+  </ol>
+
+  <h3>Fehlerfälle</h3>
+  <table>
+    <tr><th class="c1">Situation</th><th>Verhalten</th></tr>
+    <tr><td>easyjob nicht erreichbar, Serverfehler</td><td>Eintrag wird „offline“ bzw. „aus Cache“, LED rot. Namen werden automatisch nachgeladen, sobald easyjob wieder antwortet (spätestens nach <code>RETRY_SECONDS</code>).</td></tr>
+    <tr><td>Anmeldung fehlgeschlagen (falsches Passwort)</td><td>wird wie „offline“ behandelt, <b>nicht</b> als „unbekannt“. Sonst wären bei falschem Passwort alle Artikel als unbekannt markiert. Im Log steht <code>invalid_grant</code>.</td></tr>
+    <tr><td>Barcode unbekannt</td><td>Status UNBEKANNT. Nach einem Neustart oder geänderten Einstellungen wird erneut gesucht.</td></tr>
+  </table>
+  <p>Namen werden in einem Cache gespeichert und 24 Stunden ohne erneute Nachfrage verwendet (<code>CACHE_MAX_AGE_HOURS</code>).</p>
+
+  <h3>Werkzeug: rohe easyjob-Antwort ansehen</h3>
+<pre><code>sudo python3 /opt/quickscan/tools/easyjob_lookup.py 'BT@si658'</code></pre>
+  <p>Zeigt Schritt für Schritt die Antworten von BarcodeSearch, den Detail-Abfragen, der Suche mit dem anderen Tastaturlayout und der Artikelsuche sowie das Endergebnis. Es werden nur Lese-Abfragen gemacht, Passwörter und Token erscheinen nicht. Barcodes mit Sonderzeichen in einfache Anführungszeichen setzen.</p>
+</section>
+
+<!-- ======================= 8 Scanner ======================= -->
+<section class="chapter" id="s8">
+  <h2><span class="num">8</span>Scanner</h2>
+
+  <h3>Direktes Lesen (Standard)</h3>
+  <p>Der Quickscan-Dienst liest den USB-Scanner direkt vom Linux-Kernel (<code>/dev/input/event*</code>, Modus <code>evdev</code>). Das funktioniert unabhängig davon, welches Fenster aktiv ist und ob der Browser die Tastatur bekommt. Dieser Weg wurde eingeführt, weil im Vollbild ohne Desktop die Tastatureingaben des Scanners nicht zuverlässig bei der Webseite ankamen.</p>
+  <ul>
+    <li>Alle tastaturähnlichen Geräte werden überwacht, neu eingesteckte Scanner werden innerhalb von 3 Sekunden erkannt.</li>
+    <li>Die Geräte werden nicht exklusiv belegt, eine angeschlossene Tastatur bleibt nutzbar.</li>
+    <li>Ein Code ist fertig bei Enter oder Tab, oder nach <b>150 ms Pause</b> (<code>SCANNER_END_TIMEOUT_MS</code>). Das ist nötig, weil der Symbol-Scanner kein Enter sendet.</li>
+    <li><b>Handeingaben werden ignoriert</b>: Ein Scanner tippt einen Code in wenigen Millisekunden (im Einsatz etwa 4 ms pro Zeichen). Ist der Abstand im Mittel größer als 60 ms (<code>SCANNER_MAX_GAP_MS</code>), war es ein Mensch an der Tastatur.</li>
+    <li>Der Modus „Über das Browserfenster“ ist als Alternative vorhanden. Der Browser springt außerdem automatisch ein, wenn das direkte Lesen nicht funktioniert.</li>
+  </ul>
+
+  <h3>Tastaturlayout und automatische Korrektur</h3>
+  <p>Der Scanner sendet keine Zeichen, sondern Tastendrücke. Welche Zeichen daraus werden, hängt vom Layout ab:</p>
+  <table>
+    <tr><th class="c1">Scanner sendet</th><th>gelesen als Deutsch</th><th>gelesen als US</th></tr>
+    <tr><td>Umschalt + 2</td><td><code>"</code></td><td><code>@</code></td></tr>
+    <tr><td>Taste Y / Taste Z</td><td>z / y</td><td>y / z</td></tr>
+    <tr><td>Beispiel <code>BT@si658</code></td><td><code>BT"si658</code> (falsch)</td><td><code>BT@si658</code> (richtig)</td></tr>
+  </table>
+  <p>Findet easyjob einen Code nicht, rechnet Quickscan ihn ins andere Layout um und sucht erneut. Gibt es dort einen Treffer, wird der Eintrag korrigiert (im Protokoll als <code>korrigiert</code>) und das Layout im Admin-Bereich dauerhaft umgestellt. Der Admin-Bereich zeigt dann einen grünen Hinweis.</p>
+
+  <h3>Werkzeug: Scanner-Tasten ansehen</h3>
+<pre><code>sudo python3 /opt/quickscan/tools/scantest.py</code></pre>
+  <p>Zeigt 15 Sekunden lang jede Taste mit Gerät und Zeitabstand. Daran sieht man, ob der Scanner erkannt wird, ob er ein Enter anhängt, wie schnell er tippt und welches Layout er nutzt (<code>@</code> als Umschalt+2 bedeutet US, als AltGr+Q bedeutet Deutsch).</p>
+</section>
+
+<!-- ======================= 9 Konfiguration ======================= -->
+<section class="chapter" id="s9">
+  <h2><span class="num">9</span>Konfiguration</h2>
+  <p>Einstellungen kommen aus zwei Quellen. Was im <b>Admin-Bereich</b> gespeichert wird (<code>/var/lib/quickscan/settings.json</code>), hat Vorrang vor der Datei <code>/etc/quickscan/config.env</code>. Diese Datei wird mit <code>sudo nano /etc/quickscan/config.env</code> bearbeitet, danach <code>sudo systemctl restart quickscan</code>.</p>
+  <div class="box warn"><p>In <code>config.env</code> steht je Zeile <code>SCHLÜSSEL=Wert</code>, ohne Anführungszeichen. Kommentare immer in eine eigene Zeile schreiben, nie hinter einen Wert. Die Datei gehört <code>root:quickscan</code> mit Rechten <code>0640</code>, weil sie Passwörter enthalten kann.</p></div>
+
+  <table>
+    <tr><th style="width:30%">Option</th><th style="width:20%">Standard</th><th>Bedeutung</th></tr>
+    <tr><td colspan="3" style="background:#e4e8ee"><b>easyjob und Anzeige</b> (auch im Admin-Bereich änderbar)</td></tr>
+    <tr><td><code>EASYJOB_URL</code></td><td><code>http://easyjob-server:8008</code></td><td>Adresse der easyjob WebApi (http oder https)</td></tr>
+    <tr><td><code>EASYJOB_USER</code></td><td><code>quickscan</code></td><td>easyjob-Benutzer, am besten nur mit Leserechten</td></tr>
+    <tr><td><code>EASYJOB_PASSWORD</code></td><td><i>leer</i></td><td>Passwort des easyjob-Benutzers</td></tr>
+    <tr><td><code>EASYJOB_VERIFY_TLS</code></td><td><code>1</code></td><td><code>0</code> bei https mit selbstsigniertem Zertifikat</td></tr>
+    <tr><td><code>TITLE</code></td><td><code>Schnell-Entnahme Lager</code></td><td>Überschrift auf dem Bildschirm</td></tr>
+    <tr><td><code>SCANNER_MODE</code></td><td><code>evdev</code></td><td><code>evdev</code> = Scanner direkt lesen, <code>browser</code> = Tastatur im Browser</td></tr>
+    <tr><td><code>SCANNER_LAYOUT</code></td><td><code>de</code></td><td>Layout des Scanners: <code>de</code> oder <code>us</code> (wird bei Bedarf automatisch umgestellt)</td></tr>
+    <tr><td colspan="3" style="background:#e4e8ee"><b>Zugang und Netzwerk</b></td></tr>
+    <tr><td><code>ADMIN_PASSWORD</code></td><td><i>vom Installer</i></td><td>Admin-Passwort, bis es im Admin-Bereich geändert wird. Danach gilt nur noch das dort gesetzte Passwort.</td></tr>
+    <tr><td><code>BIND</code></td><td><code>0.0.0.0</code></td><td><code>0.0.0.0</code> = Liste auch von anderen PCs ansehbar, <code>127.0.0.1</code> = nur am Pi</td></tr>
+    <tr><td><code>PORT</code></td><td><code>8080</code></td><td>Port des Webservers</td></tr>
+    <tr><td><code>ALLOW_REMOTE_SCAN</code></td><td><code>0</code></td><td><code>1</code> = Scannen und Leeren auch von anderen PCs erlauben (nicht empfohlen)</td></tr>
+    <tr><td colspan="3" style="background:#e4e8ee"><b>Verhalten</b></td></tr>
+    <tr><td><code>DEBOUNCE_SECONDS</code></td><td><code>2</code></td><td>gleicher Code innerhalb dieser Zeit = Doppel-Lesung, wird ignoriert</td></tr>
+    <tr><td><code>CACHE_MAX_AGE_HOURS</code></td><td><code>24</code></td><td>so lange wird ein Name aus dem Cache ohne Nachfrage verwendet</td></tr>
+    <tr><td><code>RETRY_SECONDS</code></td><td><code>30</code></td><td>Abstand, in dem fehlende Namen erneut abgefragt werden</td></tr>
+    <tr><td><code>HEALTH_SECONDS</code></td><td><code>60</code></td><td>Abstand der Verbindungsprüfung für die LED</td></tr>
+    <tr><td><code>CLEAR_BARCODES</code></td><td><code>QUICKSCAN-LEEREN</code></td><td>Barcodes, die die Liste leeren (mehrere mit Komma trennen)</td></tr>
+    <tr><td colspan="3" style="background:#e4e8ee"><b>Scanner (nur Modus evdev)</b></td></tr>
+    <tr><td><code>SCANNER_DEVICE</code></td><td><i>leer</i></td><td>bestimmtes Gerät, z. B. <code>/dev/input/by-id/usb-…-event-kbd</code>. Leer = alle automatisch</td></tr>
+    <tr><td><code>SCANNER_MAX_GAP_MS</code></td><td><code>60</code></td><td>mehr ms pro Zeichen = Handeingabe, wird ignoriert (<code>0</code> = alles annehmen)</td></tr>
+    <tr><td><code>SCANNER_END_TIMEOUT_MS</code></td><td><code>150</code></td><td>Pause, nach der ein Code ohne Enter fertig ist (<code>0</code> = nur mit Enter/Tab)</td></tr>
+    <tr><td colspan="3" style="background:#e4e8ee"><b>Pfade und Fehlersuche</b></td></tr>
+    <tr><td><code>DATA_DIR</code></td><td><code>/var/lib/quickscan</code></td><td>Datenbank und Admin-Einstellungen</td></tr>
+    <tr><td><code>SHARE_DIR</code></td><td><code>/srv/quickscan</code></td><td>Ordner der Samba-Freigabe</td></tr>
+    <tr><td><code>LOG_LEVEL</code></td><td><code>INFO</code></td><td><code>DEBUG</code> für ausführlicheres Log</td></tr>
+    <tr><td><code>SCANNER_READER</code></td><td><code>1</code></td><td><code>0</code> = direktes Scanner-Lesen komplett abschalten</td></tr>
+  </table>
+</section>
+
+<!-- ======================= 10 Fehlersuche ======================= -->
+<section class="chapter" id="s10">
+  <h2><span class="num">10</span>Fehlersuche</h2>
+  <div class="box ok">
+    <b class="t">Zuerst immer die Diagnose</b>
+<pre style="margin:3pt 0 4pt;background:#fff"><code>sudo /opt/quickscan/tools/diagnose.sh</code></pre>
+    <p>Zeigt Dienst, Webserver, Scanner, easyjob-Verbindung, Kiosk und Kiosk-Log auf einen Blick. Alle Passwörter werden als <code>***gesetzt***</code> ausgeblendet. Die Ausgabe kann gefahrlos weitergegeben werden.</p>
+  </div>
+
+  <h3>Wichtige Befehle</h3>
+<pre><code>systemctl status quickscan                 # läuft der Dienst?
+journalctl -u quickscan -f                 # Log live (Scans, easyjob, Fehler)
+curl -s http://127.0.0.1:8080/api/state | head -c 400
+systemctl status quickscan-kiosk           # Vollbild ohne Desktop
+journalctl -u quickscan-kiosk -n 50
+tail -n 40 ~/.cache/quickscan-kiosk.log    # Log des Browser-Starts
+sudo systemctl restart quickscan-kiosk     # Anzeige neu starten
+sudo bash install.sh                       # reparieren: einfach erneut ausführen</code></pre>
+
+  <h3>Häufige Fragen</h3>
+  <table>
+    <tr><th class="c1">Symptom</th><th>Was tun</th></tr>
+    <tr><td>Webseite geht nicht</td><td>Am Pi <code>curl http://127.0.0.1:8080</code>. Von einem anderen PC <code>http://&lt;IP-des-Pi&gt;:8080</code>, dafür muss <code>BIND=0.0.0.0</code> gesetzt sein.</td></tr>
+    <tr><td>LED rot: „easyjob offline“</td><td>Adresse und Port im Admin-Bereich prüfen, „Verbindung testen“. Steht im Log <code>invalid_grant</code>, stimmen Benutzer oder Passwort nicht.</td></tr>
+    <tr><td>Scannen tut nichts</td><td>Admin-Bereich → Scanner → „Letzte Eingaben“. Erscheint nichts, wird der Scanner nicht erkannt: anderen USB-Port probieren, <code>scantest.py</code>. Steht dort „zu langsam getippt“, <code>SCANNER_MAX_GAP_MS</code> erhöhen. Probe ohne Scanner am Pi:<br><code>curl -X POST -H 'Content-Type: application/json' -d '{"barcode":"TEST123"}' http://127.0.0.1:8080/api/scan</code></td></tr>
+    <tr><td>Barcode statt Artikelname</td><td><code>easyjob_lookup.py '&lt;Barcode&gt;'</code> ausführen und die Antwort ansehen. Tastaturlayout im Admin-Bereich prüfen.</td></tr>
+    <tr><td>Alles „UNBEKANNT“</td><td>Ist der Barcode in easyjob genau so hinterlegt? Passt das Layout? Hat der easyjob-Benutzer genug Leserechte?</td></tr>
+    <tr><td>Kein Vollbild (Lite)</td><td><code>systemctl status quickscan-kiosk</code>, Kiosk-Log ansehen, <code>sudo systemctl restart quickscan-kiosk</code>.</td></tr>
+    <tr><td>Kein Vollbild (Desktop)</td><td>Fehlt das Kiosk-Log, wurde der Autostart nie ausgeführt. Desktop-Autologin prüfen: <code>sudo raspi-config</code> → System Options → Boot / Auto Login.</td></tr>
+    <tr><td>Schwarzer Bildschirm mit Mauszeiger</td><td>Kiosk-Log prüfen. Stürzt Chromium sofort ab, schaltet das Skript nach zwei Versuchen auf Software-Rendering. Dauerhaft: <code>touch ~/.config/quickscan-kiosk-nogpu</code> und Kiosk neu starten.</td></tr>
+    <tr><td>Konsole am Pi nötig</td><td><code>Strg+Alt+F2</code> wechselt zu einer Text-Konsole, <code>Strg+Alt+F1</code> zurück zur Liste. SSH geht immer.</td></tr>
+    <tr><td>Kiosk kurz beenden</td><td>Lite: <code>sudo systemctl stop quickscan-kiosk</code>. Desktop: <code>pkill -f quickscan-kiosk; pkill chromium</code>.</td></tr>
+  </table>
+</section>
+
+<section style="margin-top:20pt" id="s10b">
+  <h2 style="font-size:15pt">Probleme bei der Inbetriebnahme und ihre Lösung</h2>
+  <p>Diese Probleme sind beim ersten Einsatz am 9. Dezember 2026 aufgetreten. Alle sind im Programm behoben. Die Liste hilft, ähnliche Symptome schnell einzuordnen.</p>
+
+  <div class="problem">
+    <h4>1. Webseite nicht erreichbar, Dienst nicht aktiv</h4>
+    <div class="row"><span>Symptom</span><span>Nach der Installation war der Dienst deaktiviert, weder die Webseite noch das Vollbild funktionierten. Vom PC aus war die Liste nicht erreichbar.</span></div>
+    <div class="row"><span>Ursache</span><span>Der erste Installer brach bei einem Fehler mittendrin ab. Außerdem lauschte der Webserver nur auf <code>127.0.0.1</code> (nur am Pi).</span></div>
+    <div class="row"><span>Lösung</span><span>Installer läuft robust durch, sammelt Fehler und zeigt sie am Ende. Standard ist jetzt <code>BIND=0.0.0.0</code>. Scannen und Leeren bleiben aus Sicherheitsgründen nur am Pi selbst möglich.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>2. Bildschirm bleibt in der Konsole</h4>
+    <div class="row"><span>Symptom</span><span>Die Webseite lief, aber der Bildschirm am Pi zeigte nur die Text-Konsole.</span></div>
+    <div class="row"><span>Ursache</span><span>Auf dem Pi läuft Raspberry Pi OS <b>Lite</b> ohne Desktop. Der Autostart über den Desktop greift dort nicht.</span></div>
+    <div class="row"><span>Lösung</span><span>Neuer Dienst <code>quickscan-kiosk.service</code>: startet <code>cage</code> (ein minimaler Vollbild-Fenstermanager) mit Chromium direkt auf tty1. Der Installer wählt automatisch die passende Variante.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>3. Schwarzer Bildschirm mit Mauszeiger</h4>
+    <div class="row"><span>Symptom</span><span>cage startete, aber Chromium stürzte in einer Schleife ab. Im Kiosk-Log: <code>FATAL … path_service.cc … Failed to get the path for 1001</code>.</span></div>
+    <div class="row"><span>Ursache</span><span>Der Ordner <code>~/.config</code> gehörte <code>root</code> statt dem Benutzer, weil der alte Installer ihn als root angelegt hatte. Chromium konnte sein Profil nicht anlegen.</span></div>
+    <div class="row"><span>Lösung</span><span>Installer korrigiert die Besitzer von <code>~/.config</code>, <code>~/.cache</code> und <code>~/.local</code>. Das Kiosk-Skript erkennt den Fall und meldet die Lösung im Log. Von Hand: <code>sudo chown -R &lt;benutzer&gt;: ~/.config</code>. Zusätzlich: unsichtbarer Mauszeiger, Neustart-Schleife und automatischer Wechsel auf Software-Rendering.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>4. Scannen ohne Wirkung, Liste bleibt leer</h4>
+    <div class="row"><span>Symptom</span><span>Liste und LED waren da, aber Scans erschienen nicht.</span></div>
+    <div class="row"><span>Ursache</span><span>Im Vollbild unter cage kamen die Tastatureingaben des Scanners nicht zuverlässig beim Browser an.</span></div>
+    <div class="row"><span>Lösung</span><span>Der Dienst liest den Scanner jetzt selbst (evdev, Standard). Der Admin-Bereich zeigt erkannte Geräte und die letzten Eingaben live.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>5. Scanner sendet kein Enter</h4>
+    <div class="row"><span>Symptom</span><span>Codes kamen an, wurden aber nicht abgeschlossen.</span></div>
+    <div class="row"><span>Ursache</span><span>Der Symbol-Scanner hängt ab Werk kein Enter an den Code.</span></div>
+    <div class="row"><span>Lösung</span><span>Ein Code gilt nach 150 ms Pause als vollständig (<code>SCANNER_END_TIMEOUT_MS</code>), sofern er in Scanner-Tempo kam.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>6. Barcode statt Artikelname in der Liste</h4>
+    <div class="row"><span>Symptom</span><span>Statt des Namens stand z. B. <code>BT"si658</code> in der Liste.</span></div>
+    <div class="row"><span>Ursache</span><span>Drei Dinge kamen zusammen: (a) Der Scanner steht auf US-Layout, der Pi las deutsch, aus <code>@</code> wurde <code>"</code>. (b) easyjob antwortet bei „nicht gefunden“ mit <code>Id 0</code> und wiederholt den Code als Caption, das wurde als Name gewertet. (c) Bei Geräten enthält die Caption Nummer und Seriennummer statt des Namens.</span></div>
+    <div class="row"><span>Lösung</span><span>Antworten mit <code>Id 0</code> zählen nicht als Treffer. Ein unbekannter Code wird im anderen Layout erneut gesucht, das Layout wird dann automatisch umgestellt. Der Name kommt über <code>IdStockType</code> aus den Artikeldetails. Alte, falsche Cache-Einträge werden beim Update verworfen.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>7. Falsches easyjob-Passwort ergab „UNBEKANNT“</h4>
+    <div class="row"><span>Ursache</span><span>Eine fehlgeschlagene Anmeldung wurde wie „Barcode nicht gefunden“ behandelt.</span></div>
+    <div class="row"><span>Lösung</span><span>Anmeldefehler gelten jetzt als „offline“. Die Namen werden nachgeladen, sobald das Passwort stimmt.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>8. Diagnose zeigte ein Passwort im Klartext</h4>
+    <div class="row"><span>Ursache</span><span>Das Diagnoseskript blendete nur das easyjob-Passwort aus, nicht das Admin-Passwort.</span></div>
+    <div class="row"><span>Lösung</span><span>Alle Werte, deren Name auf <code>PASSWORD</code> endet, werden ausgeblendet, ebenso Passwörter aus dem Admin-Bereich. <b>Empfehlung:</b> Das Admin-Passwort, das bei der Inbetriebnahme sichtbar war, im Admin-Bereich ändern, falls noch nicht geschehen.</span></div>
+  </div>
+</section>
+
+<!-- ======================= 11 Architektur ======================= -->
+<section class="chapter" id="s11">
+  <h2><span class="num">11</span>Aufbau und Architektur</h2>
+
+  <div class="diagram">
+    <div class="col">
+      <h5>Eingaben &nbsp;→</h5>
+      <div class="node"><b>USB-Scanner</b>tippt wie eine Tastatur</div>
+      <div class="arrow">▼ /dev/input</div>
+      <div class="node pi"><b>scanner_evdev.py</b>Tasten → Code<br><span class="mono">ScannerReader, KeyDecoder</span></div>
+      <div class="node pi"><b>app.js</b> (Ersatzweg)<br>Tastatur im Browser</div>
+    </div>
+    <div class="col">
+      <h5>Quickscan-Dienst</h5>
+      <div class="node core"><b>quickscan.py</b>
+        <span class="mono">Quickscan.scan()</span>: rein / raus / Doppel-Lesung / Leeren<br>
+        <span class="mono">_resolve()</span>: Namen holen, Layout korrigieren<br>
+        <span class="mono">_retry_loop</span>, <span class="mono">_health_loop</span><br>
+        HTTP-Server (Port 8080)</div>
+      <div class="node pi"><b>store.py</b>SQLite: Liste, Cache, Protokoll<br>CSV-Dateien schreiben</div>
+      <div class="node pi"><b>settings.py</b>Admin-Einstellungen, Admin-Passwort-Hash</div>
+    </div>
+    <div class="col">
+      <h5>→ &nbsp;Ausgaben</h5>
+      <div class="node"><b>Anzeige</b> (Chromium-Kiosk)<br>index.html + app.js<br><span class="mono">GET /api/state</span> alle 0,7 s</div>
+      <div class="node"><b>Admin-Bereich</b> (PC-Browser)<br>admin.html + admin.js<br><span class="mono">/api/admin/*</span></div>
+      <div class="node"><b>Samba-Freigabe</b><span class="mono">\\pi\quickscan</span> → CSV</div>
+      <div class="node ext"><b>easyjob WebApi</b>über easyjob.py, nur lesende GET-Aufrufe</div>
+    </div>
+  </div>
+
+  <h3>Dateien im Repository</h3>
+  <table>
+    <tr><th style="width:33%">Datei</th><th>Inhalt</th></tr>
+    <tr><td><code>app/quickscan.py</code></td><td>Hauptprogramm: Konfiguration, Scan-Logik, Hintergrund-Threads, HTTP-Server</td></tr>
+    <tr><td><code>app/easyjob.py</code></td><td>lesender easyjob-Client: Anmeldung, Barcode-Suche, Namensermittlung, Verbindungstest</td></tr>
+    <tr><td><code>app/store.py</code></td><td>SQLite-Datenbank und CSV-Dateien</td></tr>
+    <tr><td><code>app/settings.py</code></td><td>Einstellungen aus dem Admin-Bereich, Admin-Passwort (PBKDF2-Hash)</td></tr>
+    <tr><td><code>app/scanner_evdev.py</code></td><td>Scanner direkt lesen, Tastaturlayouts, Layout-Umrechnung</td></tr>
+    <tr><td><code>app/static/</code></td><td>Anzeige (<code>index.html</code>, <code>app.js</code>, <code>style.css</code>) und Admin-Bereich (<code>admin.*</code>)</td></tr>
+    <tr><td><code>install.sh</code></td><td>Installation und Update</td></tr>
+    <tr><td><code>config.example.env</code></td><td>Vorlage für <code>/etc/quickscan/config.env</code> mit Beschreibung aller Optionen</td></tr>
+    <tr><td><code>systemd/</code></td><td>Dienste <code>quickscan.service</code>, <code>quickscan-kiosk.service</code> und PAM-Datei</td></tr>
+    <tr><td><code>kiosk/quickscan-kiosk.sh</code></td><td>startet Chromium im Vollbild mit Neustart-Schleife und Log</td></tr>
+    <tr><td><code>tools/</code></td><td><code>diagnose.sh</code>, <code>easyjob_lookup.py</code>, <code>scantest.py</code>, <code>mock_easyjob.py</code> (Test-easyjob), <code>make_hidden_cursor.py</code></td></tr>
+    <tr><td><code>tests/</code></td><td>automatische Tests (19 Testfälle)</td></tr>
+    <tr><td><code>README.md</code>, <code>ENTWICKLER.md</code></td><td>Kurzanleitung und Entwickler-Handbuch</td></tr>
+  </table>
+
+  <h3>Threads im Dienst</h3>
+  <table>
+    <tr><th style="width:28%">Thread</th><th>Aufgabe</th></tr>
+    <tr><td>HTTP-Server</td><td>ein Thread pro Anfrage</td></tr>
+    <tr><td><code>_retry_loop</code></td><td>beim Start alle Einträge ohne sicheren Namen neu nachschlagen, danach fehlende Namen alle <code>RETRY_SECONDS</code> nachladen. Wird sofort geweckt, wenn easyjob wieder online ist.</td></tr>
+    <tr><td><code>_health_loop</code></td><td>easyjob alle <code>HEALTH_SECONDS</code> prüfen (LED)</td></tr>
+    <tr><td><code>ScannerReader</code></td><td>Eingabegeräte lesen, alle 3 s nach neuen Geräten suchen</td></tr>
+    <tr><td><code>_resolve</code></td><td>kurzlebig: Namen für einen frisch gescannten Code holen</td></tr>
+  </table>
+
+  <h3>HTTP-Schnittstelle</h3>
+  <table>
+    <tr><th style="width:11%">Methode</th><th style="width:30%">Pfad</th><th>Zweck</th></tr>
+    <tr><td>GET</td><td><code>/</code>, <code>/admin</code></td><td>Anzeige bzw. Admin-Bereich</td></tr>
+    <tr><td>GET</td><td><code>/api/state</code></td><td>Liste, LED-Status, IPs, letztes Ereignis</td></tr>
+    <tr><td>GET</td><td><code>/quickscan_liste.csv</code></td><td>aktuelle Liste als CSV</td></tr>
+    <tr><td>POST</td><td><code>/api/scan</code>, <code>/api/clear</code></td><td>scannen bzw. leeren, nur vom Pi selbst</td></tr>
+    <tr><td>GET/POST</td><td><code>/api/admin/…</code></td><td><code>session</code>, <code>login</code>, <code>logout</code>, <code>settings</code>, <code>test</code>, <code>scanner</code>, <code>password</code>, <code>clear</code>. Alles außer Login braucht eine Anmeldung (Cookie, 8 h).</td></tr>
+  </table>
+  <p class="small">Alle POST-Anfragen müssen JSON senden (Schutz gegen Anfragen von fremden Webseiten).</p>
+
+  <h3>Datenbank</h3>
+  <p><code>/var/lib/quickscan/quickscan.db</code> (SQLite) mit den Tabellen <code>items</code> (aktuelle Liste: Barcode, Name, Status, Zeitpunkt), <code>cache</code> (Artikelnamen), <code>log</code> (jede Aktion) und <code>meta</code> (interne Versionen). Statuswerte eines Eintrags: <code>pending</code>, <code>ok</code>, <code>cached</code>, <code>offline</code>, <code>unknown</code>.</p>
+</section>
+
+<!-- ======================= 12 Erweitern ======================= -->
+<section class="chapter compact" id="s12">
+  <h2><span class="num">12</span>Ändern und Erweitern</h2>
+  <p>Der gesamte Code ist auf Deutsch kommentiert. Jede Datei beginnt mit einem Kommentarblock, der erklärt, wofür sie da ist und wie sie mit den anderen zusammenhängt. Das <b>Entwickler-Handbuch <code>ENTWICKLER.md</code></b> im Repository beschreibt Datenfluss, Threads, Schnittstellen, Datenbank und die easyjob-Antwortformate ausführlich. Hier die wichtigsten Wege im Überblick:</p>
+
+  <table>
+    <tr><th style="width:27%">Vorhaben</th><th>Wo ändern</th></tr>
+    <tr><td>Neue Einstellung im Admin-Bereich</td><td><code>settings.py</code> (<code>EDITABLE</code>) → <code>quickscan.py</code> (<code>Config.env_settings</code>, <code>admin_save()</code>, <code>admin_settings()</code>) → <code>admin.html</code> (Feld) → <code>admin.js</code> (<code>formValues()</code>, <code>loadSettings()</code>) → <code>config.example.env</code> → Test</td></tr>
+    <tr><td>Neue Option nur in config.env</td><td><code>Config.__init__</code> in <code>quickscan.py</code> und <code>config.example.env</code>. Der Installer ergänzt neue Optionen bei bestehenden Installationen automatisch.</td></tr>
+    <tr><td>Neuer HTTP-Endpunkt</td><td><code>make_handler()</code> in <code>quickscan.py</code>. Endpunkte unter <code>/api/admin/</code> bekommen die Anmeldeprüfung automatisch.</td></tr>
+    <tr><td>Neue CSV-Spalte</td><td><code>CSV_HEADER</code> und <code>_csv_text()</code> in <code>store.py</code>. Neue Datenbankspalten per <code>ALTER TABLE</code> für bestehende Datenbanken.</td></tr>
+    <tr><td>Neues Tastaturlayout</td><td><code>_LAYOUTS</code> in <code>scanner_evdev.py</code>, Auswahl in <code>admin.html</code> und <code>admin_save()</code>, Test in <code>tests/test_scanner_decoder.py</code></td></tr>
+    <tr><td>Anderes easyjob-Antwortformat</td><td>Antwort mit <code>easyjob_lookup.py</code> ansehen, in <code>mock_easyjob.py</code> nachbilden, Test schreiben, dann <code>_name_from_search()</code> in <code>easyjob.py</code> erweitern. Nur GET-Aufrufe verwenden.</td></tr>
+    <tr><td>Aussehen, Texte, Töne</td><td><code>style.css</code> (Größen in vh/vw) und <code>app.js</code> (<code>TAGS</code>, <code>showBanner()</code>, <code>beep()</code>). Kein Build nötig.</td></tr>
+  </table>
+
+  <h3>Testen ohne Pi und ohne easyjob</h3>
+<pre><code>python3 -m unittest discover -s tests       # alle automatischen Tests (ca. 10 s)
+
+python3 tools/mock_easyjob.py 8008 &amp;          # Test-easyjob
+EASYJOB_URL=http://127.0.0.1:8008 EASYJOB_USER=test EASYJOB_PASSWORD=test \
+ADMIN_PASSWORD=&lt;beliebig&gt; DATA_DIR=/tmp/qs SHARE_DIR=/tmp/qs/share SCANNER_READER=0 \
+python3 app/quickscan.py
+# Browser: http://127.0.0.1:8080, Barcodes eintippen (4001, @si1, BT@si658) + Enter</code></pre>
+  <p>Der Test-easyjob bildet die echten Antwortformate nach, auch „nicht gefunden“ mit <code>Id 0</code> und das Geräteformat mit <code>IdStockType</code>. Die Zugangsdaten <code>test/test</code> gelten nur für diesen Testserver.</p>
+
+  <h3>Auf den Pi bringen und Doku pflegen</h3>
+  <p>Änderung committen und pushen, dann am Pi <code>cd ~/easyjob-quickscan &amp;&amp; git pull &amp;&amp; sudo bash install.sh</code> (bei Änderungen an der Anzeige zusätzlich <code>sudo systemctl restart quickscan-kiosk</code>). Die Quelle dieser PDF ist <code>docs/quelle/doc.html</code>. Dort baut <code>python3 build.py</code> die PDF samt Inhaltsverzeichnis neu, <code>python3 shots.py</code> erneuert die Screenshots.</p>
+</section>
+
+<!-- ======================= 13 Anhang ======================= -->
+<section class="chapter compact" id="s13">
+  <h2><span class="num">13</span>Anhang: Pfade und Befehle</h2>
+
+  <h3>Pfade auf dem Pi</h3>
+  <table>
+    <tr><th style="width:42%">Pfad</th><th>Inhalt</th></tr>
+    <tr><td><code>/opt/quickscan/</code></td><td>installiertes Programm (wird bei jeder Installation ersetzt)</td></tr>
+    <tr><td><code>/etc/quickscan/config.env</code></td><td>Konfiguration (root:quickscan, 0640)</td></tr>
+    <tr><td><code>/var/lib/quickscan/quickscan.db</code></td><td>Datenbank (Liste, Cache, Protokoll)</td></tr>
+    <tr><td><code>/var/lib/quickscan/settings.json</code></td><td>Einstellungen aus dem Admin-Bereich (nur für den Dienst lesbar)</td></tr>
+    <tr><td><code>/srv/quickscan/</code></td><td>Freigabe mit CSV-Dateien und Archiv</td></tr>
+    <tr><td><code>/etc/systemd/system/quickscan*.service</code></td><td>Dienste</td></tr>
+    <tr><td><code>~/.cache/quickscan-kiosk.log</code></td><td>Log des Vollbild-Starts</td></tr>
+    <tr><td><code>~/.config/quickscan-chromium/</code></td><td>Browser-Profil des Kiosks</td></tr>
+    <tr><td><code>~/easyjob-quickscan/</code></td><td>Kopie des Repositorys (für Updates)</td></tr>
+  </table>
+
+  <h3>Befehle</h3>
+  <table>
+    <tr><th style="width:52%">Befehl</th><th>Wirkung</th></tr>
+    <tr><td><code>sudo bash install.sh</code></td><td>installieren, aktualisieren, reparieren</td></tr>
+    <tr><td><code>sudo systemctl restart quickscan</code></td><td>Dienst neu starten (nach Änderung an config.env)</td></tr>
+    <tr><td><code>sudo systemctl restart quickscan-kiosk</code></td><td>Anzeige neu starten (ohne Desktop)</td></tr>
+    <tr><td><code>journalctl -u quickscan -f</code></td><td>Log des Dienstes live</td></tr>
+    <tr><td><code>sudo /opt/quickscan/tools/diagnose.sh</code></td><td>Diagnose (ohne Passwörter)</td></tr>
+    <tr><td><code>sudo python3 /opt/quickscan/tools/scantest.py</code></td><td>rohe Scanner-Tasten ansehen</td></tr>
+    <tr><td><code>sudo python3 /opt/quickscan/tools/easyjob_lookup.py '&lt;Code&gt;'</code></td><td>easyjob-Antwort zu einem Barcode ansehen</td></tr>
+    <tr><td><code>sudo nano /etc/quickscan/config.env</code></td><td>Konfiguration bearbeiten</td></tr>
+    <tr><td><code>hostname -I</code></td><td>IP-Adressen des Pi anzeigen</td></tr>
+  </table>
+
+  <h3>Adressen</h3>
+  <table>
+    <tr><th style="width:42%">Was</th><th>Adresse</th></tr>
+    <tr><td>Liste (nur ansehen)</td><td><code>http://&lt;IP-des-Pi&gt;:8080</code></td></tr>
+    <tr><td>Admin-Bereich</td><td><code>http://&lt;IP-des-Pi&gt;:8080/admin</code></td></tr>
+    <tr><td>Freigabe (Windows)</td><td><code>\\&lt;IP-des-Pi&gt;\quickscan</code></td></tr>
+    <tr><td>Freigabe (Mac)</td><td><code>smb://&lt;IP-des-Pi&gt;/quickscan</code></td></tr>
+    <tr><td>Quellcode</td><td>GitHub: <code>technical-support-mice/easyjob-quickscan</code></td></tr>
+  </table>
+</section>
+
+</body>
+</html>
