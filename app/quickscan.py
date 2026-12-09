@@ -72,6 +72,7 @@ class Config:
                             if c.strip()}
         self.scanner_device = env("SCANNER_DEVICE")
         self.scanner_max_gap_ms = float(env("SCANNER_MAX_GAP_MS", "60"))
+        self.scanner_end_timeout_ms = float(env("SCANNER_END_TIMEOUT_MS", "150"))
         # editable in the admin area (settings.json wins over these)
         self.env_settings = {
             "easyjob_url": env("EASYJOB_URL"),
@@ -193,7 +194,8 @@ class Quickscan:
             get_layout=lambda: self.settings.get("scanner_layout") or "de",
             is_active=lambda: self.scanner_mode() == "evdev",
             device_path=self.cfg.scanner_device,
-            max_gap_ms=self.cfg.scanner_max_gap_ms)
+            max_gap_ms=self.cfg.scanner_max_gap_ms,
+            end_timeout_ms=self.cfg.scanner_end_timeout_ms)
         self.reader.start()
 
     def scanner_status(self):
@@ -252,6 +254,8 @@ class Quickscan:
                        if self.ej.configured else "nicht konfiguriert",
             "last_event": self.last_event,
             "browser_scanner": self.browser_scanner(),
+            "scan_end_timeout_ms": self.cfg.scanner_end_timeout_ms,
+            "scan_max_gap_ms": self.cfg.scanner_max_gap_ms,
             "ips": self.ip_addresses(),
             "hostname": socket.gethostname(),
             "port": self.cfg.port,

@@ -57,6 +57,20 @@ class DecoderTest(unittest.TestCase):
         layout[0] = "us"
         self.assertEqual(type_keys(dec, ["KEY_Z", "KEY_ENTER"])[0], "z")
 
+    def test_no_enter_finished_after_pause(self):
+        dec = KeyDecoder(lambda: "de", end_timeout_ms=150)
+        self.assertIsNone(type_keys(dec, ["KEY_1", "KEY_2", "KEY_3"], t0=50.0))
+        self.assertIsNone(dec.flush_if_idle(50.0 + 0.010 + 0.1))   # still within the pause
+        code, gap = dec.flush_if_idle(50.0 + 0.010 + 0.2)
+        self.assertEqual(code, "123")
+        self.assertTrue(dec.is_scanner_speed(gap, len(code)))
+        self.assertIsNone(dec.deadline())
+
+    def test_no_timeout_when_disabled(self):
+        dec = KeyDecoder(lambda: "de", end_timeout_ms=0)
+        type_keys(dec, ["KEY_1", "KEY_2"])
+        self.assertIsNone(dec.flush_if_idle(10_000))
+
     def test_empty_enter_ignored(self):
         dec = KeyDecoder(lambda: "de")
         self.assertIsNone(type_keys(dec, ["KEY_ENTER"]))

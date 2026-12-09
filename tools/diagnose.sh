@@ -10,7 +10,11 @@ hr() { echo; echo "===== $* ====="; }
 hr "System"
 grep PRETTY_NAME /etc/os-release; uname -m; hostname -I
 hr "Konfiguration (Passwort ausgeblendet)"
-sed 's/^\(EASYJOB_PASSWORD=\).\+/\1***gesetzt***/' "$CONF" 2>/dev/null | grep -v '^#' | grep -v '^$' || echo "FEHLT: $CONF"
+sed -E 's/^([A-Z_]*PASSWORD=).+/\1***gesetzt***/' "$CONF" 2>/dev/null | grep -v '^#' | grep -v '^$' || echo "FEHLT: $CONF"
+if [ -s /var/lib/quickscan/settings.json ]; then
+  echo "-- Einstellungen aus dem Admin-Bereich (haben Vorrang):"
+  python3 -c 'import json;d=json.load(open("/var/lib/quickscan/settings.json"));print("\n".join(f"{k}={chr(42)*3+"gesetzt"+chr(42)*3 if "password" in k else v}" for k,v in d.items()))'
+fi
 hr "Dienst"
 systemctl is-enabled quickscan; systemctl is-active quickscan
 journalctl -u quickscan -n 25 --no-pager
@@ -22,10 +26,15 @@ ls -l /dev/input/by-id/ 2>/dev/null || echo "keine /dev/input/by-id"
 grep -h -A1 -i 'keyboard\|kbw\|scan\|barcode' /proc/bus/input/devices 2>/dev/null | grep '^N:' | sort -u
 id quickscan 2>/dev/null
 python3 -c "import evdev; print('python3-evdev ok')" 2>&1 | tail -1
+echo "Tastentest: sudo python3 /opt/quickscan/tools/scantest.py"
 journalctl -u quickscan --no-pager -n 400 2>/dev/null | grep -E 'Eingabeger|Scan |ignoriert|Scanner' | tail -n 12
 hr "easyjob"
-EJ=$(grep -s '^EASYJOB_URL=' "$CONF" | cut -d= -f2-)
-curl -sS -m 5 -o /dev/null -w "GetGlobalWebSettings: HTTP %{http_code}\n" "$EJ/api.json/Common/GetGlobalWebSettings"
+# tatsächlich genutzte Adresse: Admin-Bereich vor config.env
+EJ=$(python3 -c 'import json;print(json.load(open("/var/lib/quickscan/settings.json")).get("easyjob_url",""))' 2>/dev/null)
+[ -z "$EJ" ] && EJ=$(grep -s '^EASYJOB_URL=' "$CONF" | cut -d= -f2-)
+[ -n "$EJ" ] && [[ "$EJ" != http* ]] && EJ="http://$EJ"
+echo "genutzte Adresse: ${EJ:-keine}"
+[ -n "$EJ" ] && curl -sS -m 5 -o /dev/null -w "GetGlobalWebSettings: HTTP %{http_code}\n" "$EJ/api.json/Common/GetGlobalWebSettings"
 hr "Kiosk ohne Desktop (cage)"
 systemctl is-enabled quickscan-kiosk 2>/dev/null; systemctl is-active quickscan-kiosk 2>/dev/null; echo "Standard-Ziel: $(systemctl get-default)"; command -v cage || echo "cage nicht installiert"
 journalctl -u quickscan-kiosk -n 15 --no-pager 2>/dev/null

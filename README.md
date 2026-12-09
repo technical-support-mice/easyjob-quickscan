@@ -12,7 +12,7 @@ Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie
 | Teil | Hinweis |
 |---|---|
 | Raspberry Pi 4 oder 5 (ab 2 GB) | mit **Raspberry Pi OS (Desktop)**, Bookworm oder neuer |
-| USB-Barcodescanner | arbeitet als Tastatur (HID) und sendet nach jedem Code **Enter** (Werkseinstellung fast aller Scanner) |
+| USB-Barcodescanner | arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig: Ohne Enter gilt der Code nach einer kurzen Pause als vollständig |
 | Bildschirm per HDMI | |
 | Netzwerk zum easyjob-Server | WebApi-Port, Standard **8008** |
 | easyjob-Benutzer für die WebApi | **eigenen Benutzer mit reinen Leserechten** anlegen, z. B. `quickscan` |
@@ -118,6 +118,7 @@ curl -s http://127.0.0.1:8080/api/state | head -c 400
 
 * **Webseite geht nicht:** Am Pi `http://127.0.0.1:8080` öffnen. Von einem anderen PC `http://<IP-des-Pi>:8080` öffnen, dafür muss `BIND=0.0.0.0` gesetzt sein.
 * **„easyjob offline“ oben rechts:** Adresse und Port in der Konfiguration prüfen, z. B. mit `curl http://easyjob-server:8008/api.json/Common/GetGlobalWebSettings`. Steht im Log `invalid_grant`, stimmen Benutzer oder Passwort nicht.
+* **Was sendet der Scanner?** `sudo python3 /opt/quickscan/tools/scantest.py` zeigt 15 Sekunden lang jede Taste, die ankommt, mit dem Abstand zwischen den Tasten.
 * **Scannen tut nichts:** Admin-Bereich öffnen und im Abschnitt *Scanner* unter „Letzte Eingaben“ nachsehen. Erscheint dort nichts, wird der Scanner nicht erkannt (anderen USB-Port probieren, `sudo /opt/quickscan/tools/diagnose.sh`). Steht dort „zu langsam getippt“, `SCANNER_MAX_GAP_MS` erhöhen. Probe ohne Scanner: `curl -X POST -H 'Content-Type: application/json' -d '{"barcode":"TEST123"}' http://127.0.0.1:8080/api/scan` am Pi muss TEST123 auf die Liste setzen.
 * **Alles „UNBEKANNT“:** prüfen, ob der Barcode in easyjob genau so hinterlegt ist und ob das Tastaturlayout passt (siehe oben). Hat der easyjob-Benutzer zu wenig Rechte, findet er die Artikel ebenfalls nicht.
 * **Kein Vollbild nach dem Neustart (Lite):** `systemctl status quickscan-kiosk` und `journalctl -u quickscan-kiosk -n 50` ansehen, außerdem das Kiosk-Log `~/.cache/quickscan-kiosk.log`. Von Hand starten: `sudo systemctl restart quickscan-kiosk`.

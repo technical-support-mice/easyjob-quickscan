@@ -29,6 +29,8 @@ class EasyjobClient:
         """(Re)configure, e.g. after the admin area saved new credentials."""
         with self._lock:
             self.base = (base_url or "").strip().rstrip("/")
+            if self.base and not self.base.startswith(("http://", "https://")):
+                self.base = "http://" + self.base  # e.g. "server:8008" from config.env
             self.username = (username or "").strip()
             self.password = password or ""
             self._token = None

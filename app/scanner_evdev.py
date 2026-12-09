@@ -51,9 +51,12 @@ def keymap(layout):
 class KeyDecoder:
     """Turns key events of one device into finished codes. Pure logic, testable."""
 
-    def __init__(self, get_layout, max_gap_ms=60):
+    def __init__(self, get_layout, max_gap_ms=60, end_timeout_ms=150):
         self.get_layout = get_layout
         self.max_gap_ms = max_gap_ms
+        # many scanners (e.g. Symbol/Zebra) send no Enter by default:
+        # a code is then finished after this pause (0 = only Enter/Tab)
+        self.end_timeout_ms = end_timeout_ms
         self.reset()
 
     def reset(self):
@@ -72,13 +75,7 @@ class KeyDecoder:
         if value != 1:
             return None
         if key in _END:
-            code, times = "".join(self.buf), self.times
-            self.buf, self.times = [], []
-            if not code:
-                return None
-            gaps = [b - a for a, b in zip(times, times[1:])]
-            avg = (sum(gaps) / len(gaps) * 1000) if gaps else 0.0
-            return code, avg
+            return self._finish()
         layout = self.get_layout()
         ch = None
         if self.altgr and layout == "de":
@@ -96,6 +93,28 @@ class KeyDecoder:
             self.times.append(ts)
         return None
 
+    def _finish(self):
+        code, times = "".join(self.buf), self.times
+        self.buf, self.times = [], []
+        if not code:
+            return None
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        avg = (sum(gaps) / len(gaps) * 1000) if gaps else 0.0
+        return code, avg
+
+    def deadline(self):
+        """Time at which a code without Enter is considered complete, or None."""
+        if not self.buf or not self.end_timeout_ms:
+            return None
+        return self.times[-1] + self.end_timeout_ms / 1000
+
+    def flush_if_idle(self, now):
+        """Finish a code without Enter once the scanner has paused."""
+        d = self.deadline()
+        if d is not None and now >= d:
+            return self._finish()
+        return None
+
     def is_scanner_speed(self, avg_gap_ms, length):
         if not self.max_gap_ms:
             return True
@@ -103,12 +122,14 @@ class KeyDecoder:
 
 
 class ScannerReader:
-    def __init__(self, on_scan, get_layout, is_active, device_path="", max_gap_ms=60):
+    def __init__(self, on_scan, get_layout, is_active, device_path="", max_gap_ms=60,
+                 end_timeout_ms=150):
         self.on_scan = on_scan
         self.get_layout = get_layout
         self.is_active = is_active          # only forward codes while SCANNER_MODE=evdev
         self.device_path = device_path
         self.max_gap_ms = max_gap_ms
+        self.end_timeout_ms = end_timeout_ms
         self.devices = {}                   # fd -> (InputDevice, KeyDecoder)
         self.recent = collections.deque(maxlen=8)
         self.error = None
@@ -135,7 +156,8 @@ class ScannerReader:
                 if not (ecodes.KEY_ENTER in keys and ecodes.KEY_1 in keys and ecodes.KEY_0 in keys):
                     dev.close()
                     continue
-                self.devices[dev.fd] = (dev, KeyDecoder(self.get_layout, self.max_gap_ms))
+                self.devices[dev.fd] = (dev, KeyDecoder(self.get_layout, self.max_gap_ms,
+                                                        self.end_timeout_ms))
                 log.info("Eingabegerät überwacht: %s (%s)", dev.name, path)
             except OSError as e:
                 if self.device_path:
@@ -163,8 +185,11 @@ class ScannerReader:
             if not self.devices:
                 time.sleep(3)
                 continue
+            # wake up early if a code without Enter is waiting to be finished
+            deadlines = [d for d in (dec.deadline() for _, dec in self.devices.values()) if d]
+            timeout = max(0.01, min(deadlines) - time.time()) if deadlines else 3
             try:
-                ready, _, _ = select.select(list(self.devices), [], [], 3)
+                ready, _, _ = select.select(list(self.devices), [], [], min(timeout, 3))
             except (OSError, ValueError):
                 ready = []
             for fd in ready:
@@ -186,8 +211,13 @@ class ScannerReader:
                         dev.close()
                     except OSError:
                         pass
+            now = time.time()
+            for dev, dec in list(self.devices.values()):
+                res = dec.flush_if_idle(now)
+                if res:
+                    self._handle(dev.name, dec, *res, no_enter=True)
 
-    def _handle(self, devname, dec, code, avg_gap):
+    def _handle(self, devname, dec, code, avg_gap, no_enter=False):
         fast = dec.is_scanner_speed(avg_gap, len(code))
         active = self.is_active()
         entry = {"time": time.strftime("%H:%M:%S"), "code": code, "device": devname,
@@ -196,9 +226,12 @@ class ScannerReader:
                  "note": "" if fast else "zu langsam getippt – keine Scanner-Eingabe"}
         if not active:
             entry["note"] = "Scanner-Modus „Browser“ aktiv – hier nur angezeigt"
+        if no_enter:
+            entry["note"] = (entry["note"] + " " if entry["note"] else "") + "(ohne Enter, nach Pause abgeschlossen)"
         self.recent.appendleft(entry)
         if fast and active:
-            log.info("Scan %r von %s (%.1f ms/Zeichen)", code, devname, avg_gap)
+            log.info("Scan %r von %s (%.1f ms/Zeichen%s)", code, devname, avg_gap,
+                     ", ohne Enter" if no_enter else "")
             self.on_scan(code)
         else:
             log.info("Eingabe %r von %s ignoriert (%s)", code, devname, entry["note"])

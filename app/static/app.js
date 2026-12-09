@@ -8,20 +8,37 @@ let version = -1, knownCodes = new Set(), browserScanner = true;
 let buf = "", bufTimer = null, bannerTimer = null;
 
 // ---------- scanner input ----------
+// Codes end with Enter/Tab, or (scanners without Enter suffix) after a short
+// pause if they were typed at scanner speed.
+let keyTimes = [], endTimeoutMs = 150, maxGapMs = 60;
+
+function submitBuffer(byPause) {
+  const code = buf.trim();
+  const times = keyTimes;
+  buf = ""; keyTimes = [];
+  if (!code) return;
+  if (byPause) {
+    const gaps = times.slice(1).map((t, i) => t - times[i]);
+    const avg = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0;
+    if (code.length < 2 || (maxGapMs && avg > maxGapMs)) return; // human typing, no Enter
+  }
+  sendScan(code);
+}
+
 document.addEventListener("keydown", (e) => {
   if (!browserScanner) return;
   if (e.key === "Enter" || e.key === "Tab") {
     e.preventDefault();
-    const code = buf.trim();
-    buf = "";
-    if (code) sendScan(code);
+    clearTimeout(bufTimer);
+    submitBuffer(false);
     return;
   }
   if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
     e.preventDefault();
     buf += e.key;
+    keyTimes.push(performance.now());
     clearTimeout(bufTimer);
-    bufTimer = setTimeout(() => { buf = ""; }, 3000); // drop half-typed junk
+    bufTimer = setTimeout(() => submitBuffer(true), endTimeoutMs || 3000);
   }
 });
 
@@ -75,6 +92,8 @@ function render(state) {
   ej.className = "ej " + state.easyjob.replace(/ /g, "-");
   renderFooter(state);
   browserScanner = state.browser_scanner;
+  if (state.scan_end_timeout_ms !== undefined) endTimeoutMs = state.scan_end_timeout_ms;
+  if (state.scan_max_gap_ms !== undefined) maxGapMs = state.scan_max_gap_ms;
 
   const tbody = $("list");
   const fresh = new Set(state.items.map((i) => i.barcode));
