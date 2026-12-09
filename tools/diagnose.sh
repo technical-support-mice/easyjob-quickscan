@@ -28,6 +28,7 @@ echo "Autologin: $(grep -hs '^autologin-user' /etc/lightdm/lightdm.conf /etc/lig
 echo "Sitzung:   $(grep -hs '^autologin-session\|^user-session' /etc/lightdm/lightdm.conf | tr '\n' ' ')"
 loginctl list-sessions --no-legend 2>/dev/null
 ps -eo comm | grep -E '^(labwc|wayfire|Xorg|lxsession|chromium)' | sort | uniq -c
+echo "Besitzer ~/.config: $(stat -c %U "$H/.config" 2>/dev/null)  ~/.cache: $(stat -c %U "$H/.cache" 2>/dev/null)"
 echo "Browser:   $(command -v chromium || command -v chromium-browser || echo FEHLT)"
 ls -l "$H/.config/autostart/quickscan-kiosk.desktop" 2>&1
 [ -f "$H/.config/labwc/autostart" ] && { echo "labwc autostart (Benutzer):"; cat "$H/.config/labwc/autostart"; }

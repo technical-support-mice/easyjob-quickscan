@@ -28,6 +28,20 @@ curl -fs -o /dev/null "$URL" || echo "WARNUNG: Dienst antwortet nicht (sudo syst
 # Bildschirmschoner aus (nur X11)
 [ -n "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && xset s off -dpms s noblank 2>/dev/null
 
+# Umgebung absichern (falls der Start sie nicht setzt)
+export HOME="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+[ -z "${XDG_RUNTIME_DIR:-}" ] && [ -d "/run/user/$(id -u)" ] && export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+
+PROFILE="$XDG_CONFIG_HOME/quickscan-chromium"
+if ! mkdir -p "$PROFILE" 2>/dev/null || [ ! -w "$PROFILE" ]; then
+  echo "FEHLER: $PROFILE kann nicht angelegt/beschrieben werden (Besitzer von $XDG_CONFIG_HOME: $(stat -c %U "$XDG_CONFIG_HOME" 2>/dev/null))."
+  echo "        Lösung: sudo chown -R $(id -un): $XDG_CONFIG_HOME  und  sudo systemctl restart quickscan-kiosk"
+  PROFILE=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/quickscan-chromium.XXXX")
+  echo "        Notlösung: verwende vorübergehend $PROFILE"
+fi
+
 BROWSER=$(command -v chromium || command -v chromium-browser)
 if [ -z "$BROWSER" ]; then echo "FEHLER: chromium nicht installiert (sudo apt install chromium)"; sleep 30; exit 1; fi
 echo "Browser: $BROWSER ($("$BROWSER" --version 2>/dev/null | head -1))"
@@ -35,7 +49,7 @@ echo "Browser: $BROWSER ($("$BROWSER" --version 2>/dev/null | head -1))"
 BASE=(--kiosk --noerrdialogs --disable-infobars --no-first-run --no-default-browser-check
       --disable-session-crashed-bubble --disable-features=Translate
       --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000
-      --password-store=basic --user-data-dir="$HOME/.config/quickscan-chromium")
+      --password-store=basic --disable-breakpad --user-data-dir="$PROFILE")
 if [ -n "${WAYLAND_DISPLAY:-}" ]; then
   BASE+=(--ozone-platform=wayland --enable-features=UseOzonePlatform)
 fi
@@ -46,7 +60,6 @@ fi
 NOGPU_FLAG="$HOME/.config/quickscan-kiosk-nogpu"
 fast_fails=0
 
-PROFILE="$HOME/.config/quickscan-chromium"
 while true; do
   # "Chromium wurde nicht korrekt beendet"-Leiste unterdrücken
   sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"Crashed"/"exit_type":"Normal"/' \

@@ -163,6 +163,12 @@ systemctl restart smbd || fail "Samba startet nicht"
 # ---- Vollbild-Anzeige ------------------------------------------------------
 KIOSK=/opt/quickscan/kiosk/quickscan-kiosk.sh
 usermod -aG video,render,input "$KIOSK_USER" 2>/dev/null
+# Benutzerordner müssen dem Benutzer gehören (ältere Installer-Versionen haben
+# ~/.config als root angelegt -> Chromium startet nicht: "Failed to get the path for 1001")
+for d in .config .cache .local; do
+  [ -e "$KIOSK_HOME/$d" ] && chown -R "$KIOSK_USER:$(id -gn "$KIOSK_USER")" "$KIOSK_HOME/$d"
+done
+as_user mkdir -p "$KIOSK_HOME/.config" "$KIOSK_HOME/.cache"
 
 if [ -x /usr/sbin/lightdm ]; then
   # ===== Variante A: Raspberry Pi OS mit Desktop -> Autostart beim Desktop-Login
