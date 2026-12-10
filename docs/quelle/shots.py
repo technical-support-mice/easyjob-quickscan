@@ -56,10 +56,10 @@ with sync_playwright() as p:
     time.sleep(2.2)
     scan("4002"); pg.wait_for_selector(".banner.removed"); time.sleep(1.0)
     pg.evaluate("document.getElementById('clock').textContent='08:16'"); pg.screenshot(path="anzeige-raus.png")
-    # Touchscreen: Artikel antippen -> QR-Fenster
-    pg.click("tr[data-code='BT@si658'] td.name"); pg.wait_for_timeout(800)
+    # Touchscreen: Artikel antippen -> QR-Code rechts im Feld "Barcode" der Zeile
+    pg.click("tr[data-code='BT@si658'] td.name"); pg.wait_for_selector("tr.open img.rowqr"); pg.wait_for_timeout(800)
     pg.evaluate("document.getElementById('clock').textContent='08:16'"); pg.screenshot(path="anzeige-qr.png")
-    pg.click("#qr"); pg.wait_for_timeout(300)
+    pg.click("tr[data-code='BT@si658'] td.name"); pg.wait_for_timeout(300)
     # Admin
     a=b.new_page(viewport={"width":900,"height":1000}, device_scale_factor=2)
     a.route("**/api/admin/scanner", lambda r: r.fulfill(json=SCANNER))

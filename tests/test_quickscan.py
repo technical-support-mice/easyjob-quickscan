@@ -326,6 +326,15 @@ class QuickscanTest(unittest.TestCase):
         self.post("/api/admin/settings", {"show_cursor": True}, cookie)
         self.assertTrue(self.state()["show_cursor"])
 
+    def test_qr_size_setting(self):
+        """QR-Code-Größe: Standard 5 cm, speicherbar (auch "6,5"), auf 2–20 begrenzt, Unsinn ignoriert."""
+        self.assertEqual(self.state()["qr_size_cm"], 5.0)
+        _, cookie = self.login()
+        for sent, expected in (("6,5", 6.5), (7, 7.0), (100, 20.0), (0, 2.0), ("abc", 2.0)):
+            code, _, _ = self.post("/api/admin/settings", {"qr_size_cm": sent}, cookie)
+            self.assertEqual(code, 200)
+            self.assertEqual(self.state()["qr_size_cm"], expected, sent)
+
     def test_admin_password_change_and_clear(self):
         """Admin-Passwort ändern (altes gilt nicht mehr) und Liste über den Admin leeren."""
         _, cookie = self.login()

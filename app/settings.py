@@ -6,8 +6,8 @@ haben Vorrang vor /etc/quickscan/config.env.
 
 Gespeicherte Schlüssel (EDITABLE):
     easyjob_url, easyjob_user, easyjob_password, easyjob_verify_tls,
-    title, show_cursor (Mauszeiger auf der Anzeige), scanner_mode (evdev|browser),
-    scanner_layout (de|us)
+    title, show_cursor (Mauszeiger auf der Anzeige), qr_size_cm (QR-Code in der
+    Zeile), scanner_mode (evdev|browser), scanner_layout (de|us)
     admin_password_hash  – "salt$pbkdf2-sha256" des Admin-Passworts, sobald es
                            im Admin-Bereich geändert wurde (sonst gilt
                            ADMIN_PASSWORD aus config.env)
@@ -24,7 +24,7 @@ import secrets
 import threading
 
 EDITABLE = ("easyjob_url", "easyjob_user", "easyjob_password", "easyjob_verify_tls", "title",
-            "show_cursor", "scanner_mode", "scanner_layout")
+            "show_cursor", "qr_size_cm", "scanner_mode", "scanner_layout")
 
 
 class Settings:

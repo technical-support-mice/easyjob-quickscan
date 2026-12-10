@@ -83,6 +83,14 @@ def env(name, default=""):
     return raw(name, default).strip()
 
 
+def _cm(v):
+    """Zentimeter-Angabe prüfen ("5", "5,5", 7.0): auf 2–20 begrenzt, ungültig -> None."""
+    try:
+        return round(min(20.0, max(2.0, float(str(v).replace(",", ".")))), 1)
+    except (TypeError, ValueError):
+        return None
+
+
 def truthy(v):
     """'1', 'true', 'ja' … -> True;  '0', 'false', 'no', 'nein', '' -> False."""
     return str(v).strip().lower() not in ("0", "false", "no", "nein", "")
@@ -119,6 +127,7 @@ class Config:
             "easyjob_verify_tls": truthy(env("EASYJOB_VERIFY_TLS", "1")),
             "title": env("TITLE", "Schnell-Entnahme Lager"),
             "show_cursor": truthy(env("SHOW_CURSOR", "1")),    # Mauszeiger auf der Anzeige
+            "qr_size_cm": env("QR_SIZE_CM", "5"),              # QR-Code in der Zeile, Kantenlänge
             "scanner_mode": env("SCANNER_MODE", "evdev"),      # evdev | browser
             "scanner_layout": env("SCANNER_LAYOUT", "de"),     # de | us
         }
@@ -330,6 +339,11 @@ class Quickscan:
                   browser_fallback=self.scanner_mode() == "evdev" and self.browser_scanner())
         return st
 
+    def qr_size_cm(self):
+        """Kantenlänge des QR-Codes in der Zeile (cm), Standard 5, erlaubt 2–20."""
+        size = _cm(self.settings.get("qr_size_cm"))
+        return 5.0 if size is None else size
+
     # ---- Status für die Anzeige -------------------------------------------------
     def _health_loop(self):
         """easyjob regelmäßig prüfen, damit die LED auch ohne Scans stimmt."""
@@ -377,6 +391,7 @@ class Quickscan:
             "version": self.store.version,           # ändert sich bei jeder Listenänderung
             "title": self.settings.get("title"),
             "show_cursor": truthy(self.settings.get("show_cursor")),
+            "qr_size_cm": self.qr_size_cm(),
             "items": items,
             "count": len(items),
             "easyjob": {True: "online", False: "offline", None: "unbekannt"}[self.ej.online]
@@ -413,6 +428,7 @@ class Quickscan:
             "easyjob_verify_tls": truthy(s.get("easyjob_verify_tls")),
             "title": s.get("title") or "",
             "show_cursor": truthy(s.get("show_cursor")),
+            "qr_size_cm": self.qr_size_cm(),
             "scanner_mode": self.scanner_mode(),
             "scanner_layout": s.get("scanner_layout") or "de",
             "easyjob_status": self.state()["easyjob"],
@@ -445,6 +461,10 @@ class Quickscan:
             values["title"] = str(data["title"]).strip() or "Schnell-Entnahme Lager"
         if "show_cursor" in data:
             values["show_cursor"] = truthy(data["show_cursor"])
+        if "qr_size_cm" in data:
+            size = _cm(data["qr_size_cm"])
+            if size is not None:
+                values["qr_size_cm"] = size
         if data.get("scanner_mode") in ("evdev", "browser"):
             values["scanner_mode"] = data["scanner_mode"]
         if data.get("scanner_layout") in ("de", "us"):

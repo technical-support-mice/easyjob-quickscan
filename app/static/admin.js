@@ -103,6 +103,7 @@ function formValues() {
     easyjob_verify_tls: $("easyjob_verify_tls").checked,
     title: $("title").value.trim(),
     show_cursor: $("show_cursor").checked,
+    qr_size_cm: $("qr_size_cm").value,
   };
 }
 
@@ -120,6 +121,7 @@ async function loadSettings() {
   $("easyjob_verify_tls").checked = s.easyjob_verify_tls;
   $("title").value = s.title;
   $("show_cursor").checked = s.show_cursor;
+  $("qr_size_cm").value = s.qr_size_cm;
   $("scanner_mode").value = s.scanner_mode;
   $("scanner_layout").value = s.scanner_layout;
   $("count").textContent = s.count;

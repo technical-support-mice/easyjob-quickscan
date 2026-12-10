@@ -66,19 +66,14 @@ tr.unknown td.name { color: #ff8a80; }
 .empty { text-align: center; color: #5f6876; font-size: 4vh; margin-top: 18vh; display: none; }
 #more { color: #9aa4b2; text-align: center; font-size: 2.4vh; }
 
-/* ---------- QR-Fenster (Touchscreen: Artikel antippen) ----------
- * Großer QR-Code des Barcodes auf weißem Grund, darüber der Name.
- * Schließt per Antippen, nach QR_SECONDS (app.js) oder beim nächsten Scan. */
+/* ---------- QR-Code in der Zeile (Touchscreen/Maus: Artikel antippen) ----------
+ * Erscheint rechts im Feld "Barcode" der angetippten Zeile. Kantenlänge
+ * --qr-size kommt aus dem Admin-Bereich (Standard 5 cm; CSS-cm sind nicht auf
+ * jedem Bildschirm exakt, deshalb einstellbar). Weiß = Ruhezone zum Scannen. */
+:root { --qr-size: 5cm; }
 tr[data-code] { cursor: pointer; }               /* Maus: Zeile ist anklickbar */
 tr[data-code]:active td { background: #2a3140; }
-.qr { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center;
-  justify-content: center; background: rgba(8, 10, 13, .88); }
-.qr[hidden] { display: none; }
-.qrbox { background: #1b2028; border: 2px solid #2b323d; border-radius: 1.6vh;
-  padding: 3vh 3vw; text-align: center; max-width: 90vw; }
-.qrname { font-size: 3.8vh; font-weight: 600; margin-bottom: 2vh; max-width: 80vw;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.qrimg { display: block; margin: 0 auto; width: min(60vh, 70vw); height: min(60vh, 70vw);
-  background: #fff; border-radius: .8vh; image-rendering: pixelated; }
-.qrcode { font-family: "DejaVu Sans Mono", monospace; font-size: 3.6vh; margin-top: 2vh; }
-.qrhint { color: #8c96a3; font-size: 2vh; margin-top: 1.2vh; }
+tr.open td { background: #1d2530; }
+td.code .codecell { display: flex; flex-wrap: wrap; align-items: center; gap: .6vh 1vw; }
+.rowqr { margin-left: auto; width: var(--qr-size); height: var(--qr-size); flex: none;
+  background: #fff; border-radius: .6vh; image-rendering: pixelated; }

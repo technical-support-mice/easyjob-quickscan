@@ -66,6 +66,7 @@ Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und 
 * **easyjob-Zugang** (Adresse, Benutzer, Passwort) eintragen und ändern. Die Änderung gilt sofort, ohne Neustart.
 * **Verbindung testen**, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer/Passwort nicht stimmen.
 * die **Überschrift** auf dem Bildschirm ändern und den **Mauszeiger** auf dem Bildschirm ein- oder ausblenden (Standard: sichtbar; wirkt sofort),
+* die **Größe des QR-Codes** in cm einstellen, der beim Antippen eines Artikels erscheint (Standard 5 cm; am Bildschirm mit dem Lineal nachmessen und bei Bedarf anpassen),
 * den **Scanner** einstellen (direkt lesen oder über den Browser, Tastaturlayout Deutsch/US) und **live sehen, was der Scanner sendet**: Gerät, Code, Tippgeschwindigkeit, und ob der Scan auf die Liste kam,
 * die **Liste als CSV herunterladen** oder **leeren** (sie wird vorher archiviert),
 * das **Admin-Passwort ändern**.
@@ -82,7 +83,7 @@ Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es 
 | easyjob offline | Name aus dem Cache (Hinweis „aus Cache“) oder „easyjob offline“. Der Name wird automatisch nachgeladen, sobald easyjob wieder da ist |
 | Barcode **`QUICKSCAN-LEEREN`** scannen | Liste wird ins Archiv kopiert und geleert |
 
-**Touchscreen oder Maus:** Tippt oder klickt man in der Liste auf einen Artikel, erscheint sein Barcode groß als **QR-Code**, darüber der Artikelname, z. B. zum Abscannen mit einem Handscanner oder Handy. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder beim nächsten Scan. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Zoomen, Wischen und Kontextmenü sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
+**Touchscreen oder Maus:** Tippt oder klickt man in der Liste auf einen Artikel, wird die Zeile etwas höher und rechts im Feld „Barcode“ erscheint sein **QR-Code**, etwa 5 × 5 cm groß, z. B. zum Abscannen mit einem Handscanner oder Handy. Er verschwindet durch erneutes Antippen der Zeile, nach 30 Sekunden oder beim nächsten Scan. Die Größe lässt sich im Admin-Bereich einstellen. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Zoomen, Wischen und Kontextmenü sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
 
 Oben rechts zeigt eine **Status-LED** die easyjob-Verbindung: **grün** heißt verbunden, **rot blinkend** heißt offline, **gelb** heißt Prüfung läuft, **grau** heißt noch nicht eingerichtet. Der Pi prüft das jede Minute (`HEALTH_SECONDS`). In der Fußzeile stehen die **aktuellen IP-Adressen** des Pi, die Adresse des Admin-Bereichs und der Freigabe sowie der Gerätename.
 
@@ -109,6 +110,7 @@ Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich 
 Die easyjob-Zugangsdaten und die Überschrift stellt man am einfachsten im Admin-Bereich ein. Alles andere steht in `sudo nano /etc/quickscan/config.env`, danach `sudo systemctl restart quickscan` ausführen. Alle Optionen sind in der Datei erklärt, unter anderem:
 
 * `TITLE` – Überschrift auf dem Bildschirm
+* `QR_SIZE_CM` – Kantenlänge des QR-Codes beim Antippen eines Artikels in cm (Standard 5, erlaubt 2–20, auch im Admin-Bereich einstellbar)
 * `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar, aber nur zum Ansehen. Scannen und Leeren geht nur am Pi selbst, außer man setzt `ALLOW_REMOTE_SCAN=1`. `127.0.0.1` heißt: nur am Pi.
 * `SCANNER_MODE` – Standard `evdev`: der Dienst liest den Scanner direkt, egal welches Fenster aktiv ist. `browser` lässt den Scanner ins Browserfenster tippen. Beides lässt sich auch im Admin-Bereich umstellen.
 * `EASYJOB_VERIFY_TLS=0` – bei `https` mit selbstsigniertem Zertifikat

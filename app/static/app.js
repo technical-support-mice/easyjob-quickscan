@@ -10,7 +10,8 @@
  *      UNBEKANNT / GELEERT (handleEvent()).
  *   3. Fußzeile: IP-Adressen, Admin-Adresse, Freigabe-Pfad (renderFooter()).
  *   4. Touchscreen oder Maus: Antippen/Anklicken eines Artikels zeigt dessen
- *      Barcode groß als QR-Code (showQr(); Bild kommt als SVG von GET /api/qr.svg?code=…).
+ *      Barcode als QR-Code rechts im Feld "Barcode" derselben Zeile (openQr();
+ *      Bild kommt als SVG von GET /api/qr.svg?code=…, Größe aus dem Admin-Bereich).
  *   5. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
  *      ganzen Seite einsammeln und an POST /api/scan schicken.
  *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
@@ -64,7 +65,7 @@ function submitBuffer(byPause) {
 
 // Tastendrücke auf der ganzen Seite abfangen (kein Eingabefeld nötig).
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { hideQr(); return; }   // QR-Fenster per Tastatur schließen
+  if (e.key === "Escape") { closeQr(); return; }  // QR-Code per Tastatur schließen
   if (!browserScanner) return;
   if (e.key === "Enter" || e.key === "Tab") {
     e.preventDefault();
@@ -140,8 +141,11 @@ function render(state) {
   $("title").textContent = state.title;
   document.title = state.title;
   $("count").textContent = state.count;
+  lastState = state;
   // Mauszeiger je nach Admin-Einstellung zeigen/ausblenden (CSS-Klasse, wirkt sofort)
   document.body.classList.toggle("hide-cursor", state.show_cursor === false);
+  // Kantenlänge des QR-Codes in der Zeile (Admin-Einstellung, in cm)
+  if (state.qr_size_cm) document.documentElement.style.setProperty("--qr-size", state.qr_size_cm + "cm");
   // Status-LED oben rechts: CSS-Klasse "ej online|offline|unbekannt|nicht-konfiguriert"
   // bestimmt die Farbe (siehe style.css).
   const ej = $("ej");
@@ -158,17 +162,19 @@ function render(state) {
   // Tabelle: neueste Scans oben (Sortierung macht der Server)
   const tbody = $("list");
   const fresh = new Set(state.items.map((i) => i.barcode));
-  shownNames = new Map();
+  if (openCode && !fresh.has(openCode)) closeQr(false);   // Artikel ist nicht mehr da
   tbody.innerHTML = state.items.map((it) => {
     const isNew = version >= 0 && !knownCodes.has(it.barcode);
     const name = it.name || (it.status === "unknown" ? "Unbekannter Barcode" : "Artikelname wird geladen …");
     const tag = TAGS[it.status] ? `<span class="tag ${it.status}">${TAGS[it.status]}</span>` : "";
-    shownNames.set(it.barcode, name);
-    // data-code: Barcode für das Antippen (QR-Fenster)
-    return `<tr class="${isNew ? "new " : ""}${it.status}" data-code="${esc(it.barcode)}">
+    // aufgeklappte Zeile: QR-Code rechts im Barcode-Feld
+    const open = it.barcode === openCode && qrUrl;
+    const qrImg = open ? `<img class="rowqr" src="${qrUrl}" alt="QR-Code">` : "";
+    // data-code: Barcode für das Antippen (openQr)
+    return `<tr class="${isNew ? "new " : ""}${open ? "open " : ""}${it.status}" data-code="${esc(it.barcode)}">
       <td class="time">${esc(it.scanned_at.slice(11, 16))}</td>
       <td class="name">${esc(name)}${tag}</td>
-      <td class="code">${esc(it.barcode)}</td></tr>`;
+      <td class="code"><div class="codecell"><span>${esc(it.barcode)}</span>${qrImg}</div></td></tr>`;
   }).join("");
   knownCodes = fresh;
   $("empty").style.display = state.items.length ? "none" : "block";
@@ -191,18 +197,28 @@ function renderFooter(state) {
 }
 
 /**
- * Die Anzeige scrollt nicht (Kiosk ohne Maus). Passen nicht alle Zeilen auf
- * den Bildschirm, werden die ältesten entfernt und durch eine Zeile
+ * Die Anzeige scrollt nicht (Kiosk). Passen nicht alle Zeilen auf den
+ * Bildschirm, werden die ältesten entfernt und durch eine Zeile
  * "… und N weitere" ersetzt. Die vollständige Liste steht in der CSV.
+ * Die aufgeklappte Zeile mit QR-Code bleibt dabei immer stehen.
  */
 function trimToScreen(tbody, total) {
   const main = document.querySelector("main");
   let hidden = 0;
+  const lastRemovable = () => {   // unterste Zeile, die nicht aufgeklappt ist
+    for (let i = tbody.rows.length - 1; i >= 0; i--) {
+      if (!tbody.rows[i].classList.contains("open")) return i;
+    }
+    return -1;
+  };
   while (tbody.rows.length > 1 && main.scrollHeight > main.clientHeight) {
-    tbody.deleteRow(-1); hidden++;
+    const i = lastRemovable();
+    if (i < 0) break;
+    tbody.deleteRow(i); hidden++;
   }
   if (hidden) {
-    tbody.deleteRow(-1); hidden++;
+    const i = lastRemovable();   // Platz für die Zeile "… und N weitere"
+    if (i >= 0) { tbody.deleteRow(i); hidden++; }
     const tr = tbody.insertRow(); tr.id = "more";
     tr.innerHTML = `<td colspan="3">… und ${hidden} weitere (vollständig in der Datei auf der Freigabe)</td>`;
   }
@@ -241,7 +257,7 @@ function handleEvent(ev, firstLoad) {
   const label = ev.name || ev.barcode;
   const isNew = !prev || prev.id !== ev.id;
 
-  if (isNew) hideQr();   // neuer Scan: QR-Fenster schließen, damit die Liste sichtbar ist
+  if (isNew) closeQr(false);   // neuer Scan: QR-Code zuklappen (render() folgt direkt)
 
   if (ev.type === "added") {
     if (ev.status === "unknown" && (isNew || prev.status !== "unknown")) {
@@ -262,36 +278,54 @@ function handleEvent(ev, firstLoad) {
   }
 }
 
-// ---------- QR-Fenster (Touchscreen) ----------
-// Antippen einer Zeile -> großer QR-Code mit dem Barcode des Artikels, z. B. um
-// ihn mit einem Handscanner oder Handy abzuscannen. Der QR-Code wird auf dem Pi
-// erzeugt (app/qr.py), es wird kein Internet gebraucht.
-// Schließen: Antippen, Escape, nach QR_SECONDS oder beim nächsten Scan.
+// ---------- QR-Code in der Zeile (Touchscreen oder Maus) ----------
+// Antippen einer Zeile -> QR-Code mit dem Barcode erscheint rechts im Feld
+// "Barcode" dieser Zeile (Kantenlänge: Admin-Einstellung, Standard 5 cm), z. B.
+// um ihn mit einem Handscanner oder Handy abzuscannen. Der QR-Code wird auf dem
+// Pi erzeugt (app/qr.py), es wird kein Internet gebraucht.
+// Zuklappen: dieselbe Zeile erneut antippen, Escape, nach QR_SECONDS oder beim
+// nächsten Scan. Es ist immer höchstens eine Zeile aufgeklappt.
 const QR_SECONDS = 30;
+let openCode = null;    // Barcode der aufgeklappten Zeile
+let qrUrl = null;       // geladenes SVG als blob:-Adresse (kein Neuladen bei jedem render())
 let qrTimer = null;
-let shownNames = new Map();   // Barcode -> angezeigter Name (aus render())
+let lastState = null;   // letzter Zustand, um nach Auf-/Zuklappen neu zu zeichnen
 
-function showQr(code) {
-  $("qrImg").src = "/api/qr.svg?code=" + encodeURIComponent(code);
-  $("qrName").textContent = shownNames.get(code) || "";
-  $("qrCode").textContent = code;
-  $("qr").hidden = false;
-  clearTimeout(qrTimer);
-  qrTimer = setTimeout(hideQr, QR_SECONDS * 1000);
+async function openQr(code) {
+  closeQr(false);
+  openCode = code;
+  try {
+    const r = await fetch("/api/qr.svg?code=" + encodeURIComponent(code), { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const blob = await r.blob();
+    if (openCode !== code) return;   // inzwischen etwas anderes angetippt
+    qrUrl = URL.createObjectURL(blob);
+  } catch (_) {
+    openCode = null;
+    return;
+  }
+  qrTimer = setTimeout(() => closeQr(), QR_SECONDS * 1000);
+  if (lastState) render(lastState);
 }
 
-function hideQr() {
+/** QR-Code zuklappen. redraw=false, wenn ohnehin gleich render() folgt. */
+function closeQr(redraw = true) {
   clearTimeout(qrTimer);
-  $("qr").hidden = true;
+  if (qrUrl) URL.revokeObjectURL(qrUrl);
+  const wasOpen = openCode !== null;
+  openCode = null;
+  qrUrl = null;
+  if (redraw && wasOpen && lastState) render(lastState);
 }
 
-// Ein Antippen am Touchscreen kommt im Browser als "click" an. Der Listener
-// hängt an <tbody>, weil render() die Zeilen bei jeder Änderung neu erzeugt.
+// Antippen am Touchscreen und Mausklick kommen beide als "click" an. Der
+// Listener hängt an <tbody>, weil render() die Zeilen bei jeder Änderung neu erzeugt.
 $("list").addEventListener("click", (e) => {
   const tr = e.target.closest("tr[data-code]");
-  if (tr) showQr(tr.dataset.code);
+  if (!tr) return;
+  if (tr.dataset.code === openCode) closeQr();
+  else openQr(tr.dataset.code);
 });
-$("qr").addEventListener("click", hideQr);
 // Langes Drücken am Touchscreen soll kein Kontextmenü öffnen
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
