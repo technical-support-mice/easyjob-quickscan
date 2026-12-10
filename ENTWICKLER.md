@@ -48,6 +48,7 @@ Ablauf eines Scans:
 | `app/store.py` | SQLite (Liste, Cache, Protokoll) und CSV-Dateien | neue CSV-Spalten, neue Statuswerte |
 | `app/settings.py` | Admin-Einstellungen (`settings.json`), Admin-Passwort (PBKDF2) | neue Einstellung im Admin-Bereich |
 | `app/scanner_evdev.py` | Scanner direkt lesen: Tastaturlayouts, Decoder, Geräteerkennung | neues Layout, anderes Scannerverhalten |
+| `app/qr.py` | QR-Code-Erzeuger (Byte-Modus, Stufe M, Versionen 1–10) und SVG-Ausgabe | größere Inhalte (Tabelle `_EC_M` erweitern), anderes Aussehen |
 | `app/static/index.html`, `app.js`, `style.css` | Vollbild-Anzeige | Aussehen, Töne, Banner |
 | `app/static/admin.html`, `admin.js`, `admin.css` | Admin-Bereich | neue Formularfelder |
 | `install.sh` | Installation und Update (Pakete, Dienst, Samba, Kiosk) | neue Pakete, neue Dateien auf dem Pi |
@@ -109,6 +110,7 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 | GET | `/admin` | Admin-Bereich | – |
 | GET | `/api/state` | Liste und Status für die Anzeige | – |
 | GET | `/quickscan_liste.csv` | aktuelle Liste als CSV | – |
+| GET | `/api/qr.svg?code=…` | QR-Code des Barcodes als SVG (Antippen am Touchscreen), 400 bei fehlendem oder zu langem Code | – |
 | POST | `/api/scan` | `{"barcode": "…"}`, Ergebnis `added`, `removed`, `ignored` oder `cleared` | nur vom Pi selbst* |
 | POST | `/api/clear` | Liste leeren | nur vom Pi selbst* |
 | GET | `/api/admin/session` | angemeldet? Admin eingerichtet? | – |
@@ -232,6 +234,10 @@ In `make_handler()` in `do_GET` oder `do_POST` bzw. `_admin_post` einen Zweig er
 
 Antwort mit `tools/easyjob_lookup.py` ansehen, in `tools/mock_easyjob.py` nachbilden, Test schreiben, dann `_name_from_search()` in `easyjob.py` erweitern. Nie schreibende Endpunkte benutzen.
 
+### Touchscreen und QR-Code
+
+Antippen kommt im Browser als `click` an. `app.js` hängt den Listener an `<tbody id="list">` (die Zeilen werden bei jedem Neuzeichnen ersetzt) und liest den Barcode aus `data-code`. `showQr()` lädt `/api/qr.svg?code=…`, die Anzeigedauer steht in `QR_SECONDS`. Der Server erzeugt den QR-Code in `app/qr.py`. `tests/test_qr.py` vergleicht jede erzeugte Matrix mit einer unabhängigen QR-Implementierung, sofern Node.js mit npm vorhanden ist (npm bringt im Paket `qrcode-terminal` den QR-Encoder von Kazuhiko Arase mit). Gesten sind gesperrt über CSS (`touch-action: none`) und die Kiosk-Parameter `--disable-pinch` und `--overscroll-history-navigation=0`. Der Scanner-Leser ignoriert Touchscreens, weil sie keine Enter-, 1- und 0-Tasten haben.
+
 ### Aussehen der Anzeige
 
 `style.css` (Größen in vh/vw), Texte und Töne in `app.js` (`TAGS`, `showBanner`, `beep`). Kein Build nötig. Am Pi reicht `sudo bash install.sh` und `sudo systemctl restart quickscan-kiosk`.
@@ -241,7 +247,7 @@ Antwort mit `tools/easyjob_lookup.py` ansehen, in `tools/mock_easyjob.py` nachbi
 ## 11. Testen
 
 ```bash
-python3 -m unittest discover -s tests          # alle Tests (ca. 10 s)
+python3 -m unittest discover -s tests          # alle Tests (ca. 20 s)
 
 # von Hand, ohne Pi und ohne easyjob:
 python3 tools/mock_easyjob.py 8008 &

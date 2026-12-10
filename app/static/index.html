@@ -8,6 +8,7 @@
   Inhalt wird komplett von app.js aus /api/state gefüllt; hier steht nur
   das Gerüst. Farben/Größen in style.css (Größen in vh/vw = passt sich jedem
   Bildschirm an).
+  Touchscreen: Antippen einer Zeile öffnet #qr mit dem QR-Code des Barcodes.
   translate="no" + meta "notranslate": Chromium soll keine Übersetzung
   anbieten (die Leiste verdeckte sonst Uhr und LED).
 -->
@@ -15,7 +16,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="google" content="notranslate">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Quickscan</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
@@ -42,6 +43,15 @@
 </main>
 <!-- Fußzeile: gefüllt von renderFooter() in app.js -->
 <footer id="footer"></footer>
+<!-- QR-Fenster (Touchscreen): showQr()/hideQr() in app.js; Bild von GET /api/qr.svg -->
+<div id="qr" class="qr" hidden>
+  <div class="qrbox">
+    <div id="qrName" class="qrname"></div>
+    <img id="qrImg" class="qrimg" alt="QR-Code">
+    <div id="qrCode" class="qrcode"></div>
+    <div class="qrhint">Antippen zum Schließen</div>
+  </div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

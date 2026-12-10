@@ -7,6 +7,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #111418; color: #e8eaed;
   font-family: "DejaVu Sans", "Segoe UI", Arial, sans-serif; cursor: none; overflow: hidden; }
+/* Touchscreen: kein Zoomen/Wischen, kein Markieren, kein grauer Tipp-Schatten.
+ * Antippen (click) funktioniert trotzdem. */
+html, body { touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent; }
 /* ---------- Kopfzeile ---------- */
 header { display: flex; align-items: center; justify-content: space-between;
   padding: 1.2vh 2vw; background: #1b2028; border-bottom: 2px solid #2b323d; }
@@ -59,3 +63,19 @@ tr.new td { animation: flash 2.5s ease-out; }
 tr.unknown td.name { color: #ff8a80; }
 .empty { text-align: center; color: #5f6876; font-size: 4vh; margin-top: 18vh; display: none; }
 #more { color: #9aa4b2; text-align: center; font-size: 2.4vh; }
+
+/* ---------- QR-Fenster (Touchscreen: Artikel antippen) ----------
+ * Großer QR-Code des Barcodes auf weißem Grund, darüber der Name.
+ * Schließt per Antippen, nach QR_SECONDS (app.js) oder beim nächsten Scan. */
+tr[data-code]:active td { background: #2a3140; }
+.qr { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center;
+  justify-content: center; background: rgba(8, 10, 13, .88); }
+.qr[hidden] { display: none; }
+.qrbox { background: #1b2028; border: 2px solid #2b323d; border-radius: 1.6vh;
+  padding: 3vh 3vw; text-align: center; max-width: 90vw; }
+.qrname { font-size: 3.8vh; font-weight: 600; margin-bottom: 2vh; max-width: 80vw;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qrimg { display: block; margin: 0 auto; width: min(60vh, 70vw); height: min(60vh, 70vw);
+  background: #fff; border-radius: .8vh; image-rendering: pixelated; }
+.qrcode { font-family: "DejaVu Sans Mono", monospace; font-size: 3.6vh; margin-top: 2vh; }
+.qrhint { color: #8c96a3; font-size: 2vh; margin-top: 1.2vh; }

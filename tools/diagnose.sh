@@ -3,7 +3,7 @@
 #   sudo /opt/quickscan/tools/diagnose.sh
 #
 # Sammelt: System, Konfiguration (alle *PASSWORD-Werte werden ausgeblendet!),
-# Dienst-Status + Log, Webserver, Scanner/Eingabegeräte, easyjob-Erreichbarkeit,
+# Dienst-Status + Log, Webserver, Scanner/Eingabegeräte inkl. Touchscreen, easyjob-Erreichbarkeit,
 # Kiosk (cage oder Desktop), Besitzer von ~/.config und das Kiosk-Log.
 # Verändert nichts am System.
 CONF=/etc/quickscan/config.env
@@ -32,6 +32,26 @@ grep -h -A1 -i 'keyboard\|kbw\|scan\|barcode' /proc/bus/input/devices 2>/dev/nul
 id quickscan 2>/dev/null
 python3 -c "import evdev; print('python3-evdev ok')" 2>&1 | tail -1
 echo "Tastentest: sudo python3 /opt/quickscan/tools/scantest.py"
+# Touchscreen = Gerät mit Mehrfinger-Koordinaten (ABS_MT_POSITION_X) oder ABS X/Y + BTN_TOUCH
+python3 - <<'PYEOF' 2>/dev/null
+import struct
+hexw = struct.calcsize("l") * 2          # Bitmasken-Wortbreite des Kernels (64/32 Bit)
+def bits(line):
+    return int("".join(w.zfill(hexw) for w in line.split("=", 1)[1].split()), 16)
+found = []
+for block in open("/proc/bus/input/devices").read().split("\n\n"):
+    name, absb, keyb = "", 0, 0
+    for l in block.splitlines():
+        if l.startswith("N: Name="):
+            name = l[8:].strip('"')
+        elif l.startswith("B: ABS="):
+            absb = bits(l)
+        elif l.startswith("B: KEY="):
+            keyb = bits(l)
+    if (absb >> 53) & 1 or ((absb & 3) == 3 and (keyb >> 330) & 1):
+        found.append(name)
+print("Touchscreen/Touch-Geräte: " + (", ".join(sorted(set(found))) or "keins erkannt"))
+PYEOF
 journalctl -u quickscan --no-pager -n 400 2>/dev/null | grep -E 'Eingabeger|Scan |ignoriert|Scanner' | tail -n 12
 hr "easyjob"
 # tatsächlich genutzte Adresse: Admin-Bereich vor config.env

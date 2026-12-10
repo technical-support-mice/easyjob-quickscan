@@ -68,13 +68,16 @@ echo "Browser: $BROWSER ($("$BROWSER" --version 2>/dev/null | head -1))"
 #                              eine Übersetzung an);
 #                              zusätzlich Richtlinie TranslateEnabled=false (install.sh)
 #                              und notranslate in index.html
+#  --disable-pinch, --overscroll-history-navigation=0
+#                              Touchscreen: kein Zoomen mit zwei Fingern, kein
+#                              "Zurück" durch seitliches Wischen
 #  --autoplay-policy=...       Pieptöne ohne vorherigen Klick erlauben
 #  --check-for-update-interval Update-Hinweise praktisch abschalten
 #  --password-store=basic      kein Schlüsselbund-Dialog
 #  --user-data-dir             eigenes Profil (siehe oben)
 BASE=(--kiosk --noerrdialogs --disable-infobars --no-first-run --no-default-browser-check
       --disable-session-crashed-bubble --disable-features=Translate,TranslateUI
-      --lang=de --accept-lang=de-DE,de
+      --lang=de --accept-lang=de-DE,de --disable-pinch --overscroll-history-navigation=0
       --autoplay-policy=no-user-gesture-required --check-for-update-interval=31536000
       --password-store=basic --disable-breakpad --user-data-dir="$PROFILE")
 # Unter cage (Wayland) Chromium direkt als Wayland-Programm starten

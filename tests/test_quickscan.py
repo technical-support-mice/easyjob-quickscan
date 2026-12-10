@@ -20,6 +20,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -210,6 +212,16 @@ class QuickscanTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             urllib.request.urlopen(f"http://127.0.0.1:{self.qs_port}/../store.py")
 
+    def test_qr_svg(self):
+        """QR-Code für das Antippen am Touchscreen: SVG; ohne Code oder zu lang -> 400."""
+        base = f"http://127.0.0.1:{self.qs_port}/api/qr.svg"
+        r = urllib.request.urlopen(base + "?code=" + urllib.parse.quote("BT@si658"))
+        self.assertEqual(r.headers["Content-Type"], "image/svg+xml")
+        self.assertTrue(r.read().startswith(b"<svg"))
+        for query in ("", "?code=", "?code=" + "A" * 300):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                urllib.request.urlopen(base + query)
+            self.assertEqual(cm.exception.code, 400)
 
     # ---- Admin-Bereich ----
     def post(self, path, body, cookie=None, ctype="application/json"):

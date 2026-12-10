@@ -9,7 +9,9 @@
  *   2. Rückmeldung geben: großes Banner + Piepton bei REIN / RAUS /
  *      UNBEKANNT / GELEERT (handleEvent()).
  *   3. Fußzeile: IP-Adressen, Admin-Adresse, Freigabe-Pfad (renderFooter()).
- *   4. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
+ *   4. Touchscreen: Antippen eines Artikels zeigt dessen Barcode groß als
+ *      QR-Code (showQr(); Bild kommt als SVG von GET /api/qr.svg?code=…).
+ *   5. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
  *      ganzen Seite einsammeln und an POST /api/scan schicken.
  *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
  *      meldet /api/state browser_scanner=false und diese Datei ignoriert
@@ -62,6 +64,7 @@ function submitBuffer(byPause) {
 
 // Tastendrücke auf der ganzen Seite abfangen (kein Eingabefeld nötig).
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { hideQr(); return; }   // QR-Fenster per Tastatur schließen
   if (!browserScanner) return;
   if (e.key === "Enter" || e.key === "Tab") {
     e.preventDefault();
@@ -153,11 +156,14 @@ function render(state) {
   // Tabelle: neueste Scans oben (Sortierung macht der Server)
   const tbody = $("list");
   const fresh = new Set(state.items.map((i) => i.barcode));
+  shownNames = new Map();
   tbody.innerHTML = state.items.map((it) => {
     const isNew = version >= 0 && !knownCodes.has(it.barcode);
     const name = it.name || (it.status === "unknown" ? "Unbekannter Barcode" : "Artikelname wird geladen …");
     const tag = TAGS[it.status] ? `<span class="tag ${it.status}">${TAGS[it.status]}</span>` : "";
-    return `<tr class="${isNew ? "new " : ""}${it.status}">
+    shownNames.set(it.barcode, name);
+    // data-code: Barcode für das Antippen (QR-Fenster)
+    return `<tr class="${isNew ? "new " : ""}${it.status}" data-code="${esc(it.barcode)}">
       <td class="time">${esc(it.scanned_at.slice(11, 16))}</td>
       <td class="name">${esc(name)}${tag}</td>
       <td class="code">${esc(it.barcode)}</td></tr>`;
@@ -233,6 +239,8 @@ function handleEvent(ev, firstLoad) {
   const label = ev.name || ev.barcode;
   const isNew = !prev || prev.id !== ev.id;
 
+  if (isNew) hideQr();   // neuer Scan: QR-Fenster schließen, damit die Liste sichtbar ist
+
   if (ev.type === "added") {
     if (ev.status === "unknown" && (isNew || prev.status !== "unknown")) {
       showBanner("unknown", "＋ Unbekannter Barcode: " + ev.barcode);
@@ -251,6 +259,39 @@ function handleEvent(ev, firstLoad) {
     beep([523, 659, 784], 0.1);
   }
 }
+
+// ---------- QR-Fenster (Touchscreen) ----------
+// Antippen einer Zeile -> großer QR-Code mit dem Barcode des Artikels, z. B. um
+// ihn mit einem Handscanner oder Handy abzuscannen. Der QR-Code wird auf dem Pi
+// erzeugt (app/qr.py), es wird kein Internet gebraucht.
+// Schließen: Antippen, Escape, nach QR_SECONDS oder beim nächsten Scan.
+const QR_SECONDS = 30;
+let qrTimer = null;
+let shownNames = new Map();   // Barcode -> angezeigter Name (aus render())
+
+function showQr(code) {
+  $("qrImg").src = "/api/qr.svg?code=" + encodeURIComponent(code);
+  $("qrName").textContent = shownNames.get(code) || "";
+  $("qrCode").textContent = code;
+  $("qr").hidden = false;
+  clearTimeout(qrTimer);
+  qrTimer = setTimeout(hideQr, QR_SECONDS * 1000);
+}
+
+function hideQr() {
+  clearTimeout(qrTimer);
+  $("qr").hidden = true;
+}
+
+// Ein Antippen am Touchscreen kommt im Browser als "click" an. Der Listener
+// hängt an <tbody>, weil render() die Zeilen bei jeder Änderung neu erzeugt.
+$("list").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-code]");
+  if (tr) showQr(tr.dataset.code);
+});
+$("qr").addEventListener("click", hideQr);
+// Langes Drücken am Touchscreen soll kein Kontextmenü öffnen
+document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 /**
  * Zustand vom Server holen und nur bei Änderungen neu zeichnen.

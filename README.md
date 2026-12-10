@@ -13,7 +13,7 @@ Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie
 |---|---|
 | Raspberry Pi 4 oder 5 (ab 2 GB) | mit **Raspberry Pi OS** (mit Desktop oder Lite), Bookworm oder neuer |
 | USB-Barcodescanner | arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig: Ohne Enter gilt der Code nach einer kurzen Pause als vollständig |
-| Bildschirm per HDMI | |
+| Bildschirm per HDMI | optional als **Touchscreen** (USB-Touch): Antippen eines Artikels zeigt seinen QR-Code |
 | Netzwerk zum easyjob-Server | WebApi-Port, Standard **8008** |
 | easyjob-Benutzer für die WebApi | **eigenen Benutzer mit reinen Leserechten** anlegen, z. B. `quickscan` |
 
@@ -81,6 +81,8 @@ Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es 
 | Barcode ist in easyjob unbekannt | kommt rot als **UNBEKANNT** auf die Liste, mit tiefem Ton. Noch mal scannen nimmt ihn wieder runter |
 | easyjob offline | Name aus dem Cache (Hinweis „aus Cache“) oder „easyjob offline“. Der Name wird automatisch nachgeladen, sobald easyjob wieder da ist |
 | Barcode **`QUICKSCAN-LEEREN`** scannen | Liste wird ins Archiv kopiert und geleert |
+
+**Touchscreen:** Tippt man in der Liste auf einen Artikel, erscheint sein Barcode groß als **QR-Code**, darüber der Artikelname, z. B. zum Abscannen mit einem Handscanner oder Handy. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder beim nächsten Scan. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Zoomen, Wischen und Kontextmenü sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
 
 Oben rechts zeigt eine **Status-LED** die easyjob-Verbindung: **grün** heißt verbunden, **rot blinkend** heißt offline, **gelb** heißt Prüfung läuft, **grau** heißt noch nicht eingerichtet. Der Pi prüft das jede Minute (`HEALTH_SECONDS`). In der Fußzeile stehen die **aktuellen IP-Adressen** des Pi, die Adresse des Admin-Bereichs und der Freigabe sowie der Gerätename.
 
@@ -155,6 +157,7 @@ app/store.py           SQLite (Liste, Namens-Cache), CSV-Dateien für die Freiga
 app/settings.py        Einstellungen aus dem Admin-Bereich
 app/static/admin.*     Admin-Bereich
 app/scanner_evdev.py   Scanner direkt lesen (alle Tastatur-Geräte, Handeingabe-Filter)
+app/qr.py              QR-Code-Erzeugung (nur Standardbibliothek) für das Antippen am Touchscreen
 app/static/            Vollbild-Anzeige
 install.sh             Installation inkl. Dienst, Samba, Kiosk (cage oder Desktop)
 systemd/               Dienste (quickscan, quickscan-kiosk für Lite)

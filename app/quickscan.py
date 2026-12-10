@@ -15,7 +15,8 @@ Aufbau (Details in ENTWICKLER.md):
                                                  │       │
                                                  │       ├─ store.py   Liste/Cache (SQLite) + CSV
                                                  │       └─ easyjob.py Artikelname (GET)
-    Anzeige (index.html/app.js) ── fragt alle 0,7 s /api/state ab
+    Anzeige (index.html/app.js) ── fragt alle 0,7 s /api/state ab;
+                                   Antippen eines Artikels -> /api/qr.svg (qr.py)
     Admin   (admin.html/admin.js) ─ /api/admin/*  (passwortgeschützt)
 
 Start: systemd-Dienst ``quickscan`` (siehe systemd/quickscan.service).
@@ -30,10 +31,12 @@ import socket
 import subprocess
 import threading
 import time
+import urllib.parse
 from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import qr
 from easyjob import EasyjobClient, OK, UNKNOWN, check_connection
 from settings import Settings
 from store import Store
@@ -471,6 +474,7 @@ class Quickscan:
 #   GET  /admin                 Admin-Bereich (static/admin.html)
 #   GET  /api/state             Liste + Status für die Anzeige
 #   GET  /quickscan_liste.csv   aktuelle Liste als CSV
+#   GET  /api/qr.svg?code=...   QR-Code eines Barcodes als SVG (Touch-Anzeige)
 #   POST /api/scan              {"barcode": "..."}  – nur vom Pi selbst*
 #   POST /api/clear             Liste leeren        – nur vom Pi selbst*
 #   GET  /api/admin/session     angemeldet?
@@ -529,6 +533,17 @@ def make_handler(app):
                     return self._send(401, {"error": "nicht angemeldet"})
                 return self._send(200, app.admin_settings() if path.endswith("settings")
                                   else app.scanner_status())
+            if path == "/api/qr.svg":
+                # QR-Code für das Antippen eines Artikels in der Anzeige (app.js showQr)
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                code = (query.get("code") or [""])[0]
+                if not code:
+                    return self._send(400, {"error": "code fehlt"})
+                try:
+                    svg = qr.to_svg(qr.encode(code))
+                except qr.TooLong as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(200, svg.encode("utf-8"), "image/svg+xml")
             if path == "/quickscan_liste.csv":
                 with open(os.path.join(app.cfg.share_dir, "quickscan_liste.csv"), "rb") as f:
                     return self._send(200, f.read(), "text/csv; charset=utf-8")

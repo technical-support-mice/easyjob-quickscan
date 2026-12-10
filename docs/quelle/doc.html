@@ -183,7 +183,7 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
     <tr><th class="c1">Teil</th><th>Hinweis</th></tr>
     <tr><td>Raspberry Pi 4 oder 5</td><td>ab 2 GB RAM, mit Raspberry Pi OS (Bookworm oder Trixie), <b>mit Desktop oder Lite</b>. Im Einsatz: Debian 13 „Trixie“ (Lite), Chromium 156.</td></tr>
     <tr><td>USB-Barcodescanner</td><td>arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig. Im Einsatz: <i>Symbol Technologies 2008 Symbol Bar Code Scanner</i> auf US-Tastaturlayout, ohne Enter-Suffix.</td></tr>
-    <tr><td>Bildschirm</td><td>per HDMI. Die Anzeige passt sich jeder Auflösung an (Full HD empfohlen).</td></tr>
+    <tr><td>Bildschirm</td><td>per HDMI. Die Anzeige passt sich jeder Auflösung an (Full HD empfohlen). Optional als <b>Touchscreen</b> (Touch per USB): Antippen eines Artikels zeigt seinen QR-Code.</td></tr>
     <tr><td>Netzwerk</td><td>LAN oder WLAN mit Verbindung zum easyjob-Server (WebApi, meist Port 8008, oder https).</td></tr>
     <tr><td>easyjob-Benutzer</td><td>eigener Benutzer für die WebApi, z. B. <code>quickscan</code>, mit Leserechten auf Artikel und Geräte.</td></tr>
     <tr><td>Optional</td><td>ausgedruckter Barcode <code>QUICKSCAN-LEEREN</code> (Code 128) zum Leeren der Liste am Arbeitsplatz.</td></tr>
@@ -261,7 +261,7 @@ sudo bash install.sh</code></pre>
   <p>Wer einen Artikel sofort wieder herausnehmen will, wartet nach dem ersten Scan kurz (Einstellung <code>DEBOUNCE_SECONDS</code>).</p>
 
   <figure>
-    <img src="anzeige-raus.png" style="width:80%" alt="RAUS">
+    <img src="anzeige-raus.png" style="width:62%" alt="RAUS">
     <figcaption>Abbildung 2: Zweiter Scan desselben Artikels. Oranges Banner „RAUS“, der Artikel ist von der Liste verschwunden.</figcaption>
   </figure>
 
@@ -287,6 +287,14 @@ sudo bash install.sh</code></pre>
   <p>Die Fußzeile zeigt die <b>aktuellen IP-Adressen</b> des Pi, die Adresse des <b>Admin-Bereichs</b>, den Pfad der <b>Freigabe</b> und den <b>Gerätenamen</b>. So findet man den Pi im Netzwerk, ohne nachzusehen.</p>
   <p>Passen nicht alle Einträge auf den Bildschirm, zeigt die letzte Zeile „… und N weitere“. Die vollständige Liste steht immer in der CSV-Datei.</p>
 
+  <h3>Touchscreen: QR-Code eines Artikels anzeigen</h3>
+  <p>Tippt man in der Liste auf einen Artikel, erscheint sein Barcode groß als QR-Code, darüber der Artikelname. So lässt er sich z. B. mit einem Handscanner oder Handy abscannen, ohne das Etikett suchen zu müssen. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder sobald ein neuer Artikel gescannt wird.</p>
+  <figure>
+    <img src="anzeige-qr.png" style="width:60%" alt="QR-Code">
+    <figcaption>Abbildung 3: Nach dem Antippen eines Artikels. Der QR-Code enthält genau den Barcode (hier <code>BT@si658</code>).</figcaption>
+  </figure>
+  <p>Der QR-Code wird auf dem Pi selbst erzeugt, es wird kein Internet und keine Zusatzsoftware gebraucht. Zoomen mit zwei Fingern, seitliches Wischen und das Kontextmenü bei langem Drücken sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt die Diagnose unter „Scanner / Eingabegeräte“.</p>
+
   <h3>Liste leeren</h3>
   <p>Den Barcode <code>QUICKSCAN-LEEREN</code> scannen oder im Admin-Bereich auf „Liste leeren“ klicken. Vorher wird die Liste als <code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code> auf der Freigabe gesichert. Den Barcode einfach als Code 128 mit dem Inhalt <code>QUICKSCAN-LEEREN</code> ausdrucken (z. B. mit einem Online-Barcode-Generator) und am Arbeitsplatz aufhängen.</p>
 </section>
@@ -299,7 +307,7 @@ sudo bash install.sh</code></pre>
   <h3>easyjob-Verbindung</h3>
   <figure>
     <img src="admin-easyjob.png" style="width:68%" alt="Admin easyjob">
-    <figcaption>Abbildung 3: easyjob-Zugang, Verbindungstest und Überschrift der Anzeige.</figcaption>
+    <figcaption>Abbildung 4: easyjob-Zugang, Verbindungstest und Überschrift der Anzeige.</figcaption>
   </figure>
   <ul>
     <li><b>WebApi-Adresse</b>, <b>Benutzer</b>, <b>Passwort</b>: Änderungen gelten sofort, ohne Neustart. Danach werden alle Einträge der Liste neu nachgeschlagen.</li>
@@ -312,7 +320,7 @@ sudo bash install.sh</code></pre>
   <h3>Scanner</h3>
   <figure>
     <img src="admin-scanner.png" style="width:68%" alt="Admin Scanner">
-    <figcaption>Abbildung 4: Scanner-Einstellungen mit erkannten Geräten und den letzten Eingaben. Die Liste aktualisiert sich alle 2 Sekunden.</figcaption>
+    <figcaption>Abbildung 5: Scanner-Einstellungen mit erkannten Geräten und den letzten Eingaben. Die Liste aktualisiert sich alle 2 Sekunden.</figcaption>
   </figure>
   <ul>
     <li><b>Eingabe</b>: „Direkt vom USB-Scanner lesen“ (empfohlen, Standard) oder „Über das Browserfenster“.</li>
@@ -625,13 +633,14 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td><code>app/store.py</code></td><td>SQLite-Datenbank und CSV-Dateien</td></tr>
     <tr><td><code>app/settings.py</code></td><td>Einstellungen aus dem Admin-Bereich, Admin-Passwort (PBKDF2-Hash)</td></tr>
     <tr><td><code>app/scanner_evdev.py</code></td><td>Scanner direkt lesen, Tastaturlayouts, Layout-Umrechnung</td></tr>
+    <tr><td><code>app/qr.py</code></td><td>QR-Code-Erzeugung für das Antippen am Touchscreen (nur Standardbibliothek)</td></tr>
     <tr><td><code>app/static/</code></td><td>Anzeige (<code>index.html</code>, <code>app.js</code>, <code>style.css</code>) und Admin-Bereich (<code>admin.*</code>)</td></tr>
     <tr><td><code>install.sh</code></td><td>Installation und Update</td></tr>
     <tr><td><code>config.example.env</code></td><td>Vorlage für <code>/etc/quickscan/config.env</code> mit Beschreibung aller Optionen</td></tr>
     <tr><td><code>systemd/</code></td><td>Dienste <code>quickscan.service</code>, <code>quickscan-kiosk.service</code> und PAM-Datei</td></tr>
     <tr><td><code>kiosk/quickscan-kiosk.sh</code></td><td>startet Chromium im Vollbild mit Neustart-Schleife und Log</td></tr>
     <tr><td><code>tools/</code></td><td><code>diagnose.sh</code>, <code>easyjob_lookup.py</code>, <code>scantest.py</code>, <code>mock_easyjob.py</code> (Test-easyjob), <code>make_hidden_cursor.py</code></td></tr>
-    <tr><td><code>tests/</code></td><td>automatische Tests (19 Testfälle)</td></tr>
+    <tr><td><code>tests/</code></td><td>automatische Tests (24 Testfälle, QR-Codes gegen eine unabhängige Implementierung geprüft)</td></tr>
     <tr><td><code>README.md</code>, <code>ENTWICKLER.md</code></td><td>Kurzanleitung und Entwickler-Handbuch</td></tr>
   </table>
 
@@ -651,6 +660,7 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>GET</td><td><code>/</code>, <code>/admin</code></td><td>Anzeige bzw. Admin-Bereich</td></tr>
     <tr><td>GET</td><td><code>/api/state</code></td><td>Liste, LED-Status, IPs, letztes Ereignis</td></tr>
     <tr><td>GET</td><td><code>/quickscan_liste.csv</code></td><td>aktuelle Liste als CSV</td></tr>
+    <tr><td>GET</td><td><code>/api/qr.svg?code=…</code></td><td>QR-Code eines Barcodes als SVG (Touchscreen)</td></tr>
     <tr><td>POST</td><td><code>/api/scan</code>, <code>/api/clear</code></td><td>scannen bzw. leeren, nur vom Pi selbst</td></tr>
     <tr><td>GET/POST</td><td><code>/api/admin/…</code></td><td><code>session</code>, <code>login</code>, <code>logout</code>, <code>settings</code>, <code>test</code>, <code>scanner</code>, <code>password</code>, <code>clear</code>. Alles außer Login braucht eine Anmeldung (Cookie, 8 h).</td></tr>
   </table>
@@ -673,11 +683,12 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>Neue CSV-Spalte</td><td><code>CSV_HEADER</code> und <code>_csv_text()</code> in <code>store.py</code>. Neue Datenbankspalten per <code>ALTER TABLE</code> für bestehende Datenbanken.</td></tr>
     <tr><td>Neues Tastaturlayout</td><td><code>_LAYOUTS</code> in <code>scanner_evdev.py</code>, Auswahl in <code>admin.html</code> und <code>admin_save()</code>, Test in <code>tests/test_scanner_decoder.py</code></td></tr>
     <tr><td>Anderes easyjob-Antwortformat</td><td>Antwort mit <code>easyjob_lookup.py</code> ansehen, in <code>mock_easyjob.py</code> nachbilden, Test schreiben, dann <code>_name_from_search()</code> in <code>easyjob.py</code> erweitern. Nur GET-Aufrufe verwenden.</td></tr>
+    <tr><td>QR-Fenster (Touchscreen)</td><td><code>showQr()</code> und <code>QR_SECONDS</code> in <code>app.js</code>, Aussehen in <code>style.css</code> (<code>.qr…</code>), QR-Erzeugung in <code>app/qr.py</code></td></tr>
     <tr><td>Aussehen, Texte, Töne</td><td><code>style.css</code> (Größen in vh/vw) und <code>app.js</code> (<code>TAGS</code>, <code>showBanner()</code>, <code>beep()</code>). Kein Build nötig.</td></tr>
   </table>
 
   <h3>Testen ohne Pi und ohne easyjob</h3>
-<pre><code>python3 -m unittest discover -s tests       # alle automatischen Tests (ca. 10 s)
+<pre><code>python3 -m unittest discover -s tests       # alle automatischen Tests (ca. 20 s)
 
 python3 tools/mock_easyjob.py 8008 &amp;          # Test-easyjob
 EASYJOB_URL=http://127.0.0.1:8008 EASYJOB_USER=test EASYJOB_PASSWORD=test \
