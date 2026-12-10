@@ -3,10 +3,14 @@ die CSV-Dateien auf der Samba-Freigabe.
 
 Datenbank: DATA_DIR/quickscan.db (Standard /var/lib/quickscan/quickscan.db)
 
-    items  – aktuelle Liste         barcode (PK), name, status, scanned_at
+    items  – aktuelle Liste         barcode (PK), name, status, scanned_at, user
     cache  – Artikelnamen-Cache     barcode (PK), name, updated_at
-    log    – jede Aktion            id, ts, action, barcode, name
+    log    – jede Aktion            id, ts, action, barcode, name, user
+    users  – Benutzer (Ausweise)    id (PK), name, barcode (eindeutig), created
     meta   – interne Versionen      key (PK), value   (z. B. cache_version)
+Die Spalte ``user`` enthält den Namen des Benutzers, der beim Scannen
+angemeldet war (leer = niemand angemeldet). Ältere Datenbanken bekommen die
+Spalte beim Start automatisch (_migrate_columns).
 
 Status eines Listeneintrags (Spalte items.status):
     pending  Name wird gerade geladen
@@ -17,19 +21,27 @@ Status eines Listeneintrags (Spalte items.status):
 
 Dateien in SHARE_DIR (Standard /srv/quickscan, per Samba freigegeben):
     quickscan_liste.csv          aktuelle Liste (nach jeder Änderung neu geschrieben)
-    protokoll.csv                jede Aktion (rein/raus/geleert/korrigiert), wird fortgeschrieben
+    protokoll.csv                jede Aktion (rein/raus/geleert/korrigiert/an- und abgemeldet/
+                                 abgelehnt), wird fortgeschrieben
     archiv/liste_<Zeit>.csv      Stand der Liste bei jedem Leeren
 Alle CSV: Trennzeichen Semikolon, UTF-8 mit BOM (Excel zeigt Umlaute richtig).
 """
 import csv
 import io
 import os
+import secrets
 import sqlite3
 import threading
 from datetime import datetime
 
-CSV_HEADER = ["Barcode", "Artikel", "Gescannt_am", "Status"]
-LOG_HEADER = ["Zeitpunkt", "Aktion", "Barcode", "Artikel"]
+# Neue Spalten immer hinten anhängen, damit vorhandene Auswertungen passen
+CSV_HEADER = ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer"]
+LOG_HEADER = ["Zeitpunkt", "Aktion", "Barcode", "Artikel", "Benutzer"]
+
+# Automatisch erzeugte Benutzer-Barcodes: Präfix + 6 Zeichen. Ohne Y/Z (auf
+# deutschem und US-Layout vertauscht) und ohne 0/O/1/I (leicht verwechselt).
+USER_PREFIX = "QSU-"
+USER_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWX23456789"
 
 # Klartext der Status-Werte für die Spalte "Status" in der CSV
 STATUS_TEXT = {
@@ -73,10 +85,38 @@ class Store:
                 barcode TEXT, name TEXT);
         """)
         self.db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS users(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
+            barcode TEXT NOT NULL UNIQUE COLLATE NOCASE, created TEXT)""")
+        self._migrate_columns()
         self._migrate_cache()
         self.db.commit()
+        self._migrate_log_header()
         self.version = 1
         self.write_csv()
+
+    def _migrate_columns(self):
+        """Spalte ``user`` in items und log nachrüsten (Datenbanken vor der Benutzer-Funktion)."""
+        for table in ("items", "log"):
+            cols = [r[1] for r in self.db.execute(f"PRAGMA table_info({table})")]
+            if "user" not in cols:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN user TEXT")
+
+    def _migrate_log_header(self):
+        """protokoll.csv von vor der Benutzer-Funktion: Kopfzeile um „Benutzer“ ergänzen.
+        Die alten Zeilen bleiben, wie sie sind (Spalte Benutzer leer)."""
+        path = os.path.join(self.share_dir, "protokoll.csv")
+        try:
+            with open(path, encoding="utf-8-sig", newline="") as f:
+                text = f.read()
+        except OSError:
+            return
+        first, _, rest = text.partition("\n")
+        if "Benutzer" in first:
+            return
+        buf = io.StringIO()
+        csv.writer(buf, delimiter=";").writerow(LOG_HEADER)
+        self._write_atomic(path, buf.getvalue() + rest)
 
     def _migrate_cache(self):
         """Cache-Version 2: Frühere Versionen haben easyjobs „nicht gefunden“-Antwort
@@ -95,33 +135,40 @@ class Store:
         """Alle Einträge, neueste zuerst."""
         with self.lock:
             rows = self.db.execute(
-                "SELECT barcode, name, status, scanned_at FROM items "
+                "SELECT barcode, name, status, scanned_at, user FROM items "
                 "ORDER BY scanned_at DESC, rowid DESC").fetchall()
-        return [dict(barcode=b, name=n, status=s, scanned_at=t) for b, n, s, t in rows]
+        return [dict(barcode=b, name=n, status=s, scanned_at=t, user=u or "")
+                for b, n, s, t, u in rows]
 
     def has(self, barcode):
         with self.lock:
             return self.db.execute("SELECT 1 FROM items WHERE barcode=?",
                                    (barcode,)).fetchone() is not None
 
-    def add(self, barcode, name, status):
-        """Eintrag hinzufügen (Aktion „rein“)."""
+    def add(self, barcode, name, status, user=None):
+        """Eintrag hinzufügen (Aktion „rein“). user = angemeldeter Benutzer (Name) oder None."""
         with self.lock:
             ts = now_str()
-            self.db.execute("INSERT OR REPLACE INTO items VALUES(?,?,?,?)",
-                            (barcode, name, status, ts))
-            self._log("rein", barcode, name)
+            self.db.execute("INSERT OR REPLACE INTO items(barcode, name, status, scanned_at, user) "
+                            "VALUES(?,?,?,?,?)", (barcode, name, status, ts, user))
+            self._log("rein", barcode, name, user)
             self._changed()
 
-    def remove(self, barcode):
+    def remove(self, barcode, user=None):
         """Eintrag entfernen (Aktion „raus“). Gibt den bisherigen Namen zurück."""
         with self.lock:
             row = self.db.execute("SELECT name FROM items WHERE barcode=?",
                                   (barcode,)).fetchone()
             self.db.execute("DELETE FROM items WHERE barcode=?", (barcode,))
-            self._log("raus", barcode, row[0] if row else None)
+            self._log("raus", barcode, row[0] if row else None, user)
             self._changed()
             return row[0] if row else None
+
+    def log_action(self, action, barcode="", name=None, user=None):
+        """Sonstige Aktion ins Protokoll schreiben (z. B. angemeldet, abgelehnt)."""
+        with self.lock:
+            self._log(action, barcode, name, user)
+            self.db.commit()
 
     def update_name(self, barcode, name, status):
         """Name/Status eines Eintrags setzen (nach der easyjob-Abfrage)."""
@@ -156,7 +203,7 @@ class Store:
             return [r[0] for r in self.db.execute(
                 "SELECT barcode FROM items WHERE status IN ('offline','pending','cached')")]
 
-    def clear(self):
+    def clear(self, user=None):
         """Aktuelle Liste als CSV ins Archiv schreiben und leeren. Gibt den Archivpfad zurück."""
         with self.lock:
             items = self.items()
@@ -166,7 +213,7 @@ class Store:
                 archive = os.path.join(self.share_dir, "archiv", f"liste_{stamp}.csv")
                 self._write_atomic(archive, self._csv_text(items))
             self.db.execute("DELETE FROM items")
-            self._log("liste geleert", "", f"{len(items)} Artikel archiviert")
+            self._log("liste geleert", "", f"{len(items)} Artikel archiviert", user)
             self._changed()
             return archive
 
@@ -184,19 +231,67 @@ class Store:
                             (barcode, name, now_str()))
             self.db.commit()
 
+    # ---- Benutzer (Ausweise) -----------------------------------------------------
+    def users(self):
+        """Alle Benutzer, alphabetisch."""
+        with self.lock:
+            rows = self.db.execute("SELECT id, name, barcode, created FROM users "
+                                   "ORDER BY name COLLATE NOCASE, id").fetchall()
+        return [dict(id=i, name=n, barcode=b, created=c) for i, n, b, c in rows]
+
+    def user_count(self):
+        with self.lock:
+            return self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+    def user_find(self, barcode):
+        """Benutzer zu einem gescannten Code (Groß-/Kleinschreibung egal) oder None."""
+        with self.lock:
+            r = self.db.execute("SELECT id, name, barcode FROM users WHERE barcode=?",
+                                (barcode,)).fetchone()
+        return dict(id=r[0], name=r[1], barcode=r[2]) if r else None
+
+    def user_add(self, name, barcode=""):
+        """Benutzer anlegen. Leerer Barcode = automatisch erzeugen (QSU-XXXXXX).
+        Gibt den neuen Benutzer zurück; ValueError, wenn der Barcode schon vergeben ist."""
+        with self.lock:
+            if not barcode:
+                while True:
+                    barcode = USER_PREFIX + "".join(secrets.choice(USER_ALPHABET) for _ in range(6))
+                    if not self.user_find(barcode):
+                        break
+            elif self.user_find(barcode):
+                raise ValueError(f"Der Barcode {barcode} gehört schon einem anderen Benutzer.")
+            cur = self.db.execute("INSERT INTO users(name, barcode, created) VALUES(?,?,?)",
+                                  (name, barcode, now_str()))
+            self.db.commit()
+            return dict(id=cur.lastrowid, name=name, barcode=barcode)
+
+    def user_get(self, user_id):
+        with self.lock:
+            r = self.db.execute("SELECT id, name, barcode FROM users WHERE id=?",
+                                (user_id,)).fetchone()
+        return dict(id=r[0], name=r[1], barcode=r[2]) if r else None
+
+    def user_delete(self, user_id):
+        """Benutzer löschen. Seine bisherigen Listeneinträge behalten den Namen."""
+        with self.lock:
+            cur = self.db.execute("DELETE FROM users WHERE id=?", (user_id,))
+            self.db.commit()
+            return cur.rowcount > 0
+
     # ---- intern ----------------------------------------------------------------
-    def _log(self, action, barcode, name):
+    def _log(self, action, barcode, name, user=None):
         """Aktion in die Tabelle log und an protokoll.csv anhängen."""
         ts = now_str()
-        self.db.execute("INSERT INTO log(ts, action, barcode, name) VALUES(?,?,?,?)",
-                        (ts, action, barcode, name))
+        self.db.execute("INSERT INTO log(ts, action, barcode, name, user) VALUES(?,?,?,?,?)",
+                        (ts, action, barcode, name, user))
         path = os.path.join(self.share_dir, "protokoll.csv")
         new = not os.path.exists(path)
         with open(path, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
             w = csv.writer(f, delimiter=";")
             if new:
                 w.writerow(LOG_HEADER)
-            w.writerow([ts, action, barcode, name or ""])
+            w.writerow([ts, action, barcode, name or "", user or ""])
 
     def _changed(self):
         """Nach jeder Listenänderung: speichern, Version erhöhen, CSV neu schreiben."""
@@ -209,8 +304,8 @@ class Store:
         w = csv.writer(buf, delimiter=";")
         w.writerow(CSV_HEADER)
         for it in sorted(items, key=lambda i: i["scanned_at"]):
-            w.writerow([it["barcode"], it["name"] or "",
-                        it["scanned_at"], STATUS_TEXT.get(it["status"], it["status"])])
+            w.writerow([it["barcode"], it["name"] or "", it["scanned_at"],
+                        STATUS_TEXT.get(it["status"], it["status"]), it.get("user") or ""])
         return buf.getvalue()
 
     def write_csv(self):

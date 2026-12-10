@@ -8,7 +8,9 @@
  *   #disabled  Hinweis, wenn noch kein Admin-Passwort gesetzt ist
  *   #admin     eigentliche Verwaltung:
  *              - easyjob-Zugang (URL, Benutzer, Passwort, TLS) + Verbindungstest
- *              - Titel der Anzeige
+ *              - Titel der Anzeige, Mauszeiger, QR-Größe, Display-Standby
+ *              - Benutzer: anlegen, löschen, Ausweise drucken (/admin/ausweise),
+ *                Anmeldung Pflicht ja/nein, automatische Abmeldung
  *              - Scanner: Modus (evdev/browser), Tastaturlayout, erkannte
  *                Geräte und letzte Eingaben live (alle 2 s)
  *              - Liste leeren (wird vorher archiviert)
@@ -87,12 +89,78 @@ async function loadScanner() {
   }
   if (st.browser_fallback) dev += '<br><span class="warn">Direktes Lesen geht gerade nicht – es wird ersatzweise das Browserfenster benutzt.</span>';
   $("scanDevices").innerHTML = dev;
-  $("scanRecent").innerHTML = st.recent.length ? st.recent.map((e) => `<tr>
+  $("scanRecent").innerHTML = st.recent.length ? st.recent.map((e) => {
+    const [text, cls] = scanResult(e);
+    return `<tr>
       <td>${esc(e.time)}</td><td class="code">${esc(e.code)}</td><td>${esc(e.device)}</td>
-      <td>${esc(e.gap_ms)}</td>
-      <td class="${e.used ? "ok" : "warn"}">${e.used ? "auf Liste gebucht" : esc(e.note)}</td></tr>`).join("")
+      <td>${esc(e.gap_ms)}</td><td class="${cls}">${esc(text)}</td></tr>`;
+  }).join("")
     : '<tr><td colspan="5">noch keine – jetzt etwas scannen</td></tr>';
 }
+
+// Ergebnis eines Scans im Klartext (Feld "result" kommt von Quickscan.scan())
+const RESULTS = {
+  added: ["rein (auf die Liste)", "ok"], removed: ["raus (von der Liste)", "ok"],
+  login: ["Benutzer angemeldet", "ok"], logout: ["Benutzer abgemeldet", "ok"],
+  rejected: ["abgelehnt: niemand angemeldet", "err"], ignored: ["doppelt gelesen – ignoriert", "warn"],
+  cleared: ["Liste geleert", "ok"],
+};
+function scanResult(e) {
+  if (!e.used) return [e.note, "warn"];
+  const r = RESULTS[e.result];
+  if (!r) return ["weitergegeben", "ok"];
+  return [r[0] + (e.user ? " · " + e.user : ""), r[1]];
+}
+
+// ---------- Benutzer ----------
+/** Benutzerliste laden (GET /api/admin/users) und als Tabelle zeigen. */
+async function loadUsers() {
+  const r = await api("/api/admin/users");
+  if (!r.ok) return;
+  const users = r.data.users;
+  $("userLoggedIn").textContent = r.data.logged_in ? "– gerade angemeldet: " + r.data.logged_in : "";
+  $("userList").innerHTML = users.length ? users.map((u) => `<tr>
+      <td>${esc(u.name)}</td><td class="code">${esc(u.barcode)}</td>
+      <td class="actions"><button type="button" class="secondary" data-print="${u.id}">Ausweis drucken</button>
+        <button type="button" class="danger" data-del="${u.id}" data-name="${esc(u.name)}">Löschen</button></td></tr>`).join("")
+    : '<tr><td colspan="3">noch keine – unten anlegen</td></tr>';
+}
+
+$("userList").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  if (btn.dataset.print) window.open("/admin/ausweise?ids=" + btn.dataset.print, "_blank");
+  if (btn.dataset.del) {
+    if (!confirm(`Benutzer „${btn.dataset.name}“ löschen? Sein Ausweis funktioniert danach nicht mehr.`)) return;
+    const r = await api("/api/admin/users/delete", { id: Number(btn.dataset.del) });
+    msg("userMsg", r.ok ? "Gelöscht." : (r.data.error || "Fehler"), r.ok);
+    loadUsers();
+  }
+});
+
+$("userAddForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  busy(e.submitter || $("userAddForm").querySelector("button[type=submit]"), async () => {
+    const r = await api("/api/admin/users", {
+      name: $("newUserName").value.trim(), barcode: $("newUserCode").value.trim() });
+    if (r.ok) {
+      msg("userMsg", `Angelegt: ${r.data.user.name} – Barcode ${r.data.user.barcode}. Jetzt „Ausweis drucken“.`, true);
+      $("newUserName").value = ""; $("newUserCode").value = "";
+      loadUsers();
+    } else msg("userMsg", r.data.error || "Fehler", false);
+  });
+});
+
+$("printAll").addEventListener("click", () => window.open("/admin/ausweise", "_blank"));
+$("printClear").addEventListener("click", () => window.open("/admin/ausweise?clear=1", "_blank"));
+
+$("userSettingsForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = await api("/api/admin/settings", {
+    require_user: $("require_user").checked, user_timeout_min: $("user_timeout_min").value });
+  msg("userSettingsMsg", r.ok ? "Gespeichert – gilt sofort." : (r.data.error || "Fehler"), r.ok);
+  loadSettings();
+});
 
 /** Werte des easyjob-Formulars einsammeln (für Speichern und Test). */
 function formValues() {
@@ -104,6 +172,7 @@ function formValues() {
     title: $("title").value.trim(),
     show_cursor: $("show_cursor").checked,
     qr_size_cm: $("qr_size_cm").value,
+    standby_min: $("standby_min").value,
   };
 }
 
@@ -122,6 +191,9 @@ async function loadSettings() {
   $("title").value = s.title;
   $("show_cursor").checked = s.show_cursor;
   $("qr_size_cm").value = s.qr_size_cm;
+  $("standby_min").value = s.standby_min;
+  $("require_user").checked = s.require_user;
+  $("user_timeout_min").value = s.user_timeout_min;
   $("scanner_mode").value = s.scanner_mode;
   $("scanner_layout").value = s.scanner_layout;
   $("count").textContent = s.count;
@@ -137,6 +209,7 @@ async function init() {
   if (!r.data.logged_in) return show("login");
   show("admin");
   loadSettings();
+  loadUsers();
   loadScanner();
 }
 

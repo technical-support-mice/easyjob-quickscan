@@ -30,9 +30,12 @@ Ablauf eines Scans:
 1. Der Scanner tippt den Code wie eine Tastatur. `scanner_evdev.py` liest die Tasten direkt vom Kernel, setzt sie mit dem eingestellten Layout (de/us) zu einem Code zusammen und ruft `Quickscan.scan(code)` auf.
 2. `scan()` entscheidet unter einer Sperre (`self.lock`):
    * gleicher Code innerhalb von `DEBOUNCE_SECONDS` noch mal: **ignoriert** (Doppel-Lesung),
+   * Benutzer-Ausweis (Tabelle `users`): **anmelden**, Benutzer wechseln oder (eigener Ausweis erneut) **abmelden**,
    * Leeren-Barcode (`CLEAR_BARCODES`): Liste **archivieren und leeren**,
+   * Anmeldung Pflicht, aber niemand angemeldet: **abgelehnt** (nichts gebucht),
    * schon auf der Liste: **raus**,
    * sonst: **rein**, mit Status `pending` bzw. `cached`.
+   Jeder Eintrag bekommt den Namen des angemeldeten Benutzers (Spalte `user`), und jeder Scan verlängert dessen Anmeldung.
 3. Für neue Einträge holt ein kurzer Hintergrund-Thread (`_resolve`) den Namen aus easyjob. Ist der Code unbekannt, probiert `_try_other_layout` das andere Tastaturlayout.
 4. `store.py` schreibt nach jeder Änderung die CSV-Dateien neu.
 5. Die Anzeige fragt alle 0,7 s `/api/state` ab und zeichnet neu, wenn sich etwas geändert hat.
@@ -49,6 +52,8 @@ Ablauf eines Scans:
 | `app/settings.py` | Admin-Einstellungen (`settings.json`), Admin-Passwort (PBKDF2) | neue Einstellung im Admin-Bereich |
 | `app/scanner_evdev.py` | Scanner direkt lesen: Tastaturlayouts, Decoder, Geräteerkennung | neues Layout, anderes Scannerverhalten |
 | `app/qr.py` | QR-Code-Erzeuger (Byte-Modus, Stufe M, Versionen 1–10) und SVG-Ausgabe | größere Inhalte (Tabelle `_EC_M` erweitern), anderes Aussehen |
+| `app/code128.py` | Code-128-Erzeuger (Zeichensätze B und C) und SVG-Ausgabe | – |
+| `app/badges.py` | Druckseite für Benutzer-Ausweise und den Barcode „Liste leeren“ (Scheckkartenformat, 10 pro A4-Seite) | Aussehen der Ausweise |
 | `app/static/index.html`, `app.js`, `style.css` | Vollbild-Anzeige | Aussehen, Töne, Banner |
 | `app/static/admin.html`, `admin.js`, `admin.css` | Admin-Bereich | neue Formularfelder |
 | `install.sh` | Installation und Update (Pakete, Dienst, Samba, Kiosk) | neue Pakete, neue Dateien auf dem Pi |
@@ -110,8 +115,9 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 | GET | `/api/state` | Liste und Status für die Anzeige | – |
 | GET | `/quickscan_liste.csv` | aktuelle Liste als CSV | – |
 | GET | `/api/qr.svg?code=…` | QR-Code des Barcodes als SVG (Antippen am Touchscreen), 400 bei fehlendem oder zu langem Code | – |
-| POST | `/api/scan` | `{"barcode": "…"}`, Ergebnis `added`, `removed`, `ignored` oder `cleared` | nur vom Pi selbst* |
+| POST | `/api/scan` | `{"barcode": "…"}`, Ergebnis `added`, `removed`, `ignored`, `cleared`, `login`, `logout` oder `rejected` | nur vom Pi selbst* |
 | POST | `/api/clear` | Liste leeren | nur vom Pi selbst* |
+| POST | `/api/user/logout` | angemeldeten Benutzer abmelden („Abmelden“ auf der Anzeige) | nur vom Pi selbst* |
 | GET | `/api/admin/session` | angemeldet? Admin eingerichtet? | – |
 | POST | `/api/admin/login` | `{"password": "…"}`, setzt Cookie `qs_admin` | – |
 | POST | `/api/admin/logout` | abmelden | Sitzung |
@@ -120,10 +126,14 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 | GET | `/api/admin/scanner` | erkannte Geräte, letzte Eingaben, Layout-Hinweis | Sitzung |
 | POST | `/api/admin/password` | `{"old": "…", "new": "…"}` | Sitzung |
 | POST | `/api/admin/clear` | Liste leeren (mit Archiv) | Sitzung |
+| GET | `/api/admin/users` | Benutzerliste und wer gerade angemeldet ist | Sitzung |
+| POST | `/api/admin/users` | `{"name": "…", "barcode": "…"}` anlegen; leerer Barcode = automatisch `QSU-XXXXXX` | Sitzung |
+| POST | `/api/admin/users/delete` | `{"id": …}` löschen (meldet ihn ab, falls angemeldet) | Sitzung |
+| GET | `/admin/ausweise?ids=1,2` | Druckseite (HTML) für Ausweise, ohne `ids` alle; `?clear=1` = Barcode „Liste leeren“ | Sitzung, sonst Weiterleitung zu `/admin` |
 
 \* außer `ALLOW_REMOTE_SCAN=1`. Alle POSTs müssen `Content-Type: application/json` haben (Schutz gegen CSRF). Das Cookie ist `HttpOnly` und `SameSite=Strict` und gilt 8 Stunden (`SESSION_HOURS`).
 
-Felder von `/api/state`: `version`, `title`, `items[]` (`barcode`, `name`, `status`, `scanned_at`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type`, `barcode`, `name`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`.
+Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `standby_min`, `activity` (zählt jeden Scan, weckt die Anzeige), `user` (`name`, `remaining_s`, `timeout_s` oder `null`), `require_user`, `users_active`, `items[]` (`barcode`, `name`, `status`, `scanned_at`, `user`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type` = `added`, `removed`, `cleared`, `login`, `logout`, `timeout` oder `need_user`; `barcode`, `name`, `user`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`.
 
 ---
 
@@ -133,9 +143,10 @@ Felder von `/api/state`: `version`, `title`, `items[]` (`barcode`, `name`, `stat
 
 | Tabelle | Spalten | Zweck |
 |---|---|---|
-| `items` | `barcode` (PK), `name`, `status`, `scanned_at` | aktuelle Liste |
+| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user` | aktuelle Liste; `user` = Name des angemeldeten Benutzers |
 | `cache` | `barcode` (PK), `name`, `updated_at` | Artikelnamen, damit es auch offline Namen gibt |
-| `log` | `id`, `ts`, `action`, `barcode`, `name` | jede Aktion (rein, raus, geleert, korrigiert) |
+| `log` | `id`, `ts`, `action`, `barcode`, `name`, `user` | jede Aktion (rein, raus, geleert, korrigiert, angemeldet, abgemeldet, abgelehnt, Benutzer angelegt/gelöscht) |
+| `users` | `id` (PK), `name`, `barcode` (eindeutig, Groß-/Kleinschreibung egal), `created` | Benutzer mit Ausweis-Barcode |
 | `meta` | `key` (PK), `value` | interne Versionen, z. B. `cache_version` |
 
 Statuswerte eines Listeneintrags:
@@ -223,7 +234,7 @@ In `make_handler()` in `do_GET` oder `do_POST` bzw. `_admin_post` einen Zweig er
 
 ### Neue CSV-Spalte
 
-`store.py`: `CSV_HEADER` und `_csv_text()` anpassen. Falls ein neues Feld gespeichert werden muss: Spalte per `ALTER TABLE` in `Store.__init__` ergänzen (bestehende Datenbanken!).
+`store.py`: `CSV_HEADER` und `_csv_text()` anpassen. Falls ein neues Feld gespeichert werden muss: Spalte in `_migrate_columns()` per `ALTER TABLE` nachrüsten (bestehende Datenbanken!) und neue Spalten in der CSV hinten anhängen.
 
 ### Neues Tastaturlayout
 
@@ -235,7 +246,17 @@ Antwort mit `tools/easyjob_lookup.py` ansehen, in `tools/mock_easyjob.py` nachbi
 
 ### Touchscreen und QR-Code
 
-Antippen am Touchscreen und Mausklick kommen im Browser beide als `click` an. Der Mauszeiger ist sichtbar; die Admin-Einstellung `show_cursor` (bzw. `SHOW_CURSOR` in config.env) blendet ihn über die CSS-Klasse `body.hide-cursor` aus, ohne Neustart. `app.js` hängt den Listener an `<tbody id="list">` (die Zeilen werden bei jedem Neuzeichnen ersetzt) und liest den Barcode aus `data-code`. Der QR-Code erscheint nicht als eigenes Fenster, sondern in der angetippten Zeile rechts im Feld „Barcode“: `openQr(code)` lädt `/api/qr.svg?code=…` einmal per `fetch`, merkt sich das Bild als `blob:`-URL (`qrUrl`) und den Barcode (`openCode`) und zeichnet die Liste neu. `render()` gibt der offenen Zeile die Klasse `open` und setzt in die Barcode-Zelle `<div class="codecell">` mit Text und `<img class="rowqr">`; weil das Bild aus der `blob:`-URL kommt, flackert beim Neuzeichnen (alle 2 s und bei jedem Scan) nichts. `closeQr()` gibt die URL frei. Geschlossen wird durch erneutes Antippen derselben Zeile, nach `QR_SECONDS` (30 s), mit Escape, bei jedem neuen Scan (`handleEvent`) oder wenn der Artikel von der Liste verschwindet. `trimToScreen()` kürzt die Liste nie um die offene Zeile, sie bleibt also auch ganz unten sichtbar. Die Kantenlänge kommt aus der Einstellung `qr_size_cm` (Admin-Bereich bzw. `QR_SIZE_CM`, Standard 5, auf 2–20 begrenzt durch `_cm()` in `quickscan.py`); `/api/state` liefert sie mit, `render()` setzt daraus die CSS-Variable `--qr-size`. CSS-Zentimeter sind nicht auf jedem Bildschirm echte Zentimeter (der Browser rechnet mit 96 dpi), deshalb ist der Wert einstellbar und soll mit dem Lineal nachgemessen werden. Der Server erzeugt den QR-Code in `app/qr.py`. `tests/test_qr.py` vergleicht jede erzeugte Matrix mit einer unabhängigen QR-Implementierung, sofern Node.js mit npm vorhanden ist (npm bringt im Paket `qrcode-terminal` den QR-Encoder von Kazuhiko Arase mit). Gesten sind gesperrt über CSS (`touch-action: none`) und die Kiosk-Parameter `--disable-pinch` und `--overscroll-history-navigation=0`. Der Scanner-Leser ignoriert Touchscreens, weil sie keine Enter-, 1- und 0-Tasten haben.
+Antippen am Touchscreen und Mausklick kommen im Browser beide als `click` an. Der Mauszeiger ist sichtbar; die Admin-Einstellung `show_cursor` (bzw. `SHOW_CURSOR` in config.env) blendet ihn über die CSS-Klasse `body.hide-cursor` aus, ohne Neustart. `app.js` hängt den Listener an `<tbody id="list">` (die Zeilen werden bei jedem Neuzeichnen ersetzt) und liest den Barcode aus `data-code`. Der QR-Code erscheint nicht als eigenes Fenster, sondern in der angetippten Zeile rechts im Feld „Barcode“: `openQr(code)` lädt `/api/qr.svg?code=…` einmal per `fetch`, merkt sich das Bild als `blob:`-URL (`qrUrl`) und den Barcode (`openCode`) und zeichnet die Liste neu. `render()` gibt der offenen Zeile die Klasse `open` und setzt in die Barcode-Zelle `<div class="codecell">` mit Text und `<img class="rowqr">`; weil das Bild aus der `blob:`-URL kommt, flackert beim Neuzeichnen (alle 2 s und bei jedem Scan) nichts. `closeQr()` gibt die URL frei. Geschlossen wird durch erneutes Antippen derselben Zeile, nach `QR_SECONDS` (30 s), mit Escape, bei jedem neuen Scan (`handleEvent`) oder wenn der Artikel von der Liste verschwindet. Nach dem Aufklappen scrollt `openQr()` die Zeile ganz ins Bild (`scrollIntoView`). Die Kantenlänge kommt aus der Einstellung `qr_size_cm` (Admin-Bereich bzw. `QR_SIZE_CM`, Standard 5, auf 2–20 begrenzt durch `_cm()` in `quickscan.py`); `/api/state` liefert sie mit, `render()` setzt daraus die CSS-Variable `--qr-size`. CSS-Zentimeter sind nicht auf jedem Bildschirm echte Zentimeter (der Browser rechnet mit 96 dpi), deshalb ist der Wert einstellbar und soll mit dem Lineal nachgemessen werden. Der Server erzeugt den QR-Code in `app/qr.py`. `tests/test_qr.py` vergleicht jede erzeugte Matrix mit einer unabhängigen QR-Implementierung, sofern Node.js mit npm vorhanden ist (npm bringt im Paket `qrcode-terminal` den QR-Encoder von Kazuhiko Arase mit). Gesten außer dem senkrechten Scrollen der Liste sind gesperrt über CSS (`touch-action: none`, in `<main>` `pan-y`) und die Kiosk-Parameter `--disable-pinch` und `--overscroll-history-navigation=0`. Der Scanner-Leser ignoriert Touchscreens, weil sie keine Enter-, 1- und 0-Tasten haben.
+
+### Benutzer-Anmeldung
+
+Benutzer stehen in der Tabelle `users` (nicht in `settings.json`). Angelegt werden sie im Admin-Bereich; ohne eingegebenen Barcode erzeugt `Store.user_add()` einen Code `QSU-` + 6 Zeichen aus `USER_ALPHABET` (ohne Y/Z, weil sie auf deutschem und US-Layout vertauscht sind, und ohne 0/O/1/I). `Quickscan._find_user()` sucht den gescannten Code ohne Rücksicht auf Groß-/Kleinschreibung und versucht zusätzlich die Übersetzung ins andere Tastaturlayout (aus `-` wird bei falschem Layout `ß`). Der angemeldete Benutzer steht nur im Speicher (`Quickscan.user`, mit Ablaufzeit `expires`); nach einem Neustart des Dienstes ist niemand angemeldet. Die Anmeldung läuft nach `user_timeout_min` (Admin-Bereich bzw. `USER_TIMEOUT_MIN`, Standard 2) ohne Scan ab; jeder Artikel-Scan setzt die Zeit neu. Geprüft wird bei jedem Scan und bei jedem Abruf von `/api/state` (`_expire_user()`), daher erscheint die Abmeldung auf der Anzeige innerhalb einer Sekunde. Pflicht ist die Anmeldung nur, wenn `require_user` an ist (Standard) **und** mindestens ein Benutzer existiert (`require_user()`); so kann eine falsche Einstellung das Scannen nie ganz sperren. Ausweise druckt `/admin/ausweise` (`badges.py`): Code 128 (`code128.py`, liest jeder Scanner) und QR-Code (`qr.py`, nur 2D-Scanner) mit demselben Inhalt. `tests/test_code128.py` liest die erzeugten Balken zurück und vergleicht die Mustertabelle mit der unabhängigen Tabelle der Bibliothek reportlab, falls diese installiert ist. CSV und Protokoll bekommen die Spalte „Benutzer“ hinten angehängt; eine alte `protokoll.csv` bekommt beim Start nur eine neue Kopfzeile (`_migrate_log_header()`), alte Datenbanken die Spalte `user` (`_migrate_columns()`).
+
+### Scrollen und Display-Standby
+
+Die Liste (`<main id="main">`) scrollt senkrecht (`overflow-y: auto`, `touch-action: pan-y`); überall sonst bleiben Gesten gesperrt. Ein Wisch löst keinen Klick aus, öffnet also keinen QR-Code. Bei jedem neuen Ereignis (`handleEvent`) und nach 60 s ohne Berührung (`SCROLL_BACK_S`) springt die Liste nach oben, wo die neuesten Einträge stehen. Die Spaltenüberschriften sind `position: sticky`.
+
+Standby: `tickIdle()` blendet nach `standby_min` Minuten (Admin-Bereich bzw. `DISPLAY_STANDBY_MIN`, Standard 10, 0 = nie) ohne Aktivität die schwarze Fläche `#standby` über alles. Aktivität sind Berührung/Klick (`pointerdown`), Taste, Mausrad, Mausbewegung über 12 px und jeder Scan: Der Server zählt in `scan()` `activity` hoch (auch bei Doppel-Lesungen und abgelehnten Scans), die Anzeige vergleicht den Wert bei jedem Abruf. Die weckende Berührung wird in der Capture-Phase abgefangen, und Klicks der nächsten 700 ms (`swallowUntil`) werden verworfen, damit sie keinen QR-Code öffnet und nicht „Abmelden“ drückt. Der Bildschirm wird dabei nur schwarz, die Hintergrundbeleuchtung des Monitors bleibt an (kein echtes Abschalten über HDMI).
 
 ### Aussehen der Anzeige
 
@@ -246,7 +267,7 @@ Antippen am Touchscreen und Mausklick kommen im Browser beide als `click` an. De
 ## 11. Testen
 
 ```bash
-python3 -m unittest discover -s tests          # alle Tests (ca. 20 s)
+python3 -m unittest discover -s tests          # alle Tests (ca. 30 s)
 
 # von Hand, ohne Pi und ohne easyjob:
 python3 tools/mock_easyjob.py 8008 &

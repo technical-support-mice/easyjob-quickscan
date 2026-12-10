@@ -298,6 +298,11 @@ class ScannerReader:
         if fast and active:
             log.info("Scan %r von %s (%.1f ms/Zeichen%s)", code, devname, avg_gap,
                      ", ohne Enter" if no_enter else "")
-            self.on_scan(code)
+            res = self.on_scan(code)
+            # Ergebnis für die Spalte „Ergebnis“ im Admin-Bereich merken
+            # (added, removed, login, logout, rejected, ignored, cleared …)
+            if isinstance(res, dict):
+                entry["result"] = res.get("result", "")
+                entry["user"] = res.get("user") or ""
         else:
             log.info("Eingabe %r von %s ignoriert (%s)", code, devname, entry["note"])

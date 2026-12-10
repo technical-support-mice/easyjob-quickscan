@@ -3,8 +3,10 @@
  * Dunkles Design für gute Lesbarkeit aus der Entfernung.
  * Alle Größen in vh/vw, damit es auf jedem Bildschirm passt.
  * Mauszeiger: sichtbar; Admin-Einstellung "ausblenden" setzt body.hide-cursor.
+ * Die Liste (main) ist per Touch senkrecht scrollbar, sonst sind Gesten gesperrt.
  * ========================================================================= */
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* hidden-Attribut gilt auch bei display: flex */
 html, body { margin: 0; height: 100%; background: #111418; color: #e8eaed;
   font-family: "DejaVu Sans", "Segoe UI", Arial, sans-serif; overflow: hidden; }
 /* Mauszeiger ausblenden, wenn im Admin-Bereich so eingestellt (render() in app.js) */
@@ -16,8 +18,9 @@ html, body { touch-action: none; user-select: none; -webkit-user-select: none;
 /* ---------- Kopfzeile ---------- */
 header { display: flex; align-items: center; justify-content: space-between;
   padding: 1.2vh 2vw; background: #1b2028; border-bottom: 2px solid #2b323d; }
-h1 { margin: 0; font-size: 3.6vh; font-weight: 600; }
-.meta { display: flex; align-items: baseline; gap: 1.2vw; font-size: 2.4vh; }
+h1 { margin: 0; font-size: 3.6vh; font-weight: 600; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; margin-right: 1.5vw; }
+.meta { display: flex; align-items: baseline; gap: 1.2vw; font-size: 2.4vh; white-space: nowrap; flex: none; }
 .count { font-size: 5vh; font-weight: 700; color: #fff; }
 .countlabel { color: #9aa4b2; margin-right: 1.5vw; }
 /* ---------- easyjob-Status-LED: grün = verbunden, rot blinkend = offline,
@@ -30,7 +33,22 @@ h1 { margin: 0; font-size: 3.6vh; font-weight: 600; }
   box-shadow: 0 0 1vh #ff3b30, inset 0 0 .3vh rgba(0,0,0,.3); animation: blink 1.2s infinite; }
 .ej.unbekannt .led { background: #e0a800; }
 @keyframes blink { 50% { opacity: .35; } }
-.clock { color: #9aa4b2; font-variant-numeric: tabular-nums; }
+/* Datum klein über der Uhrzeit (spart Platz in der Kopfzeile) */
+.clock { color: #9aa4b2; font-variant-numeric: tabular-nums; display: inline-flex; flex-direction: column;
+  align-items: flex-end; align-self: center; line-height: 1.15; }
+#clockDate { font-size: 1.8vh; }
+/* Angemeldeter Benutzer in der Kopfzeile (renderUser() in app.js) */
+.userbox { display: inline-flex; align-items: center; gap: .8vw; align-self: center;
+  padding: .5vh .5vw .5vh 1vw; border-radius: 99px; background: #1e4f36; border: 1px solid #2e7d50;
+  font-size: 2.3vh; font-weight: 600; margin-right: .8vw; }
+#userName { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; }
+.userbox .left { font-weight: 400; color: #b9e4c9; font-size: 1.9vh; font-variant-numeric: tabular-nums; }
+.userbox button { font: inherit; font-size: 1.8vh; font-weight: 600; color: #fff; background: #2e7d50;
+  border: 0; border-radius: 99px; padding: .6vh .9vw; cursor: pointer; }
+.userbox.none { background: #5c1d1d; border-color: #a32020; }
+.userbox.none button, .userbox.none .left { display: none; }
+.userbox.optional { background: #262c35; border-color: #3a424e; color: #9aa4b2; font-weight: 400; }
+.userbox.optional button, .userbox.optional .left { display: none; }
 /* ---------- Banner: Farbe je nach letztem Ereignis ---------- */
 .banner { padding: 1.6vh 2vw; font-size: 3.4vh; font-weight: 600; transition: background .3s; }
 .banner.idle { background: #1b2028; color: #9aa4b2; font-weight: 400; font-size: 2.6vh; }
@@ -38,9 +56,18 @@ h1 { margin: 0; font-size: 3.6vh; font-weight: 600; }
 .banner.removed { background: #b5651d; }
 .banner.cleared { background: #2d5aa8; }
 .banner.unknown { background: #a32020; }
+.banner.need { background: #8a5a00; color: #fff; font-weight: 600; font-size: 3vh; }  /* bitte Ausweis */
+.banner.login { background: #2e7d50; }
+.banner.logout { background: #3a424e; }
 /* ---------- Listenbereich + Fußzeile ----------
- * main hat eine feste Höhe; was nicht passt, kürzt trimToScreen() in app.js. */
-main { height: calc(100% - 21vh); overflow: hidden; padding: 0 2vw; }
+ * main hat eine feste Höhe; ist die Liste länger, lässt sie sich per Touch
+ * (Wischen nach oben/unten), Mausrad oder Bildlaufleiste scrollen.
+ * touch-action: pan-y erlaubt hier nur senkrechtes Wischen. */
+main { height: calc(100% - 21vh); overflow-x: hidden; overflow-y: auto; padding: 0 2vw;
+  touch-action: pan-y; overscroll-behavior: contain; }
+main::-webkit-scrollbar { width: 1.4vw; }
+main::-webkit-scrollbar-track { background: #161a20; }
+main::-webkit-scrollbar-thumb { background: #3a424e; border-radius: .7vw; border: .3vw solid #161a20; }
 footer { position: fixed; left: 0; right: 0; bottom: 0; height: 3.6vh; display: flex;
   align-items: center; gap: 2vw; padding: 0 2vw; background: #1b2028;
   border-top: 1px solid #2b323d; color: #8c96a3; font-size: 1.8vh; white-space: nowrap; overflow: hidden; }
@@ -48,10 +75,16 @@ footer b { color: #c9d1db; font-weight: 600; font-variant-numeric: tabular-nums;
 /* ---------- Tabelle ---------- */
 table { width: 100%; border-collapse: collapse; font-size: 3.2vh; }
 th { text-align: left; color: #9aa4b2; font-weight: 400; font-size: 2vh;
-  padding: 1vh .6vw; border-bottom: 1px solid #2b323d; }
+  padding: 1vh .6vw; border-bottom: 1px solid #2b323d;
+  position: sticky; top: 0; background: #111418; z-index: 1; }  /* bleibt beim Scrollen stehen */
 td { padding: 1.1vh .6vw; border-bottom: 1px solid #222831; vertical-align: middle; }
-.c-time { width: 9vw; } .c-code { width: 22vw; }
-td.time { color: #9aa4b2; font-variant-numeric: tabular-nums; }
+.c-time { width: 15vw; } .c-code { width: 22vw; } .c-user { width: 15vw; }
+td.time { color: #9aa4b2; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.time .date { font-size: 2.5vh; }
+td.user { color: #c9d1db; font-size: 2.6vh; }
+/* Spalte "Benutzer" nur zeigen, wenn Benutzer angelegt sind (render() setzt with-user) */
+.c-user, td.user { display: none; }
+table.with-user .c-user, table.with-user td.user { display: table-cell; }
 td.code { color: #9aa4b2; font-family: "DejaVu Sans Mono", monospace; font-size: 2.6vh; }
 /* Neu gescannte Zeile kurz grün aufleuchten lassen */
 tr.new td { animation: flash 2.5s ease-out; }
@@ -64,7 +97,8 @@ tr.new td { animation: flash 2.5s ease-out; }
 .tag.cached { background: #6b5a1d; }
 tr.unknown td.name { color: #ff8a80; }
 .empty { text-align: center; color: #5f6876; font-size: 4vh; margin-top: 18vh; display: none; }
-#more { color: #9aa4b2; text-align: center; font-size: 2.4vh; }
+/* ---------- Display-Standby: schwarz, Scan oder Berührung weckt auf ---------- */
+#standby { position: fixed; inset: 0; background: #000; z-index: 1000; cursor: none; }
 
 /* ---------- QR-Code in der Zeile (Touchscreen/Maus: Artikel antippen) ----------
  * Erscheint rechts im Feld "Barcode" der angetippten Zeile. Kantenlänge

@@ -7,6 +7,10 @@ scannt Artikel; der Artikelname kommt aus easyjob (nur lesend).
     1× scannen  -> Artikel kommt auf die Liste
     2× scannen  -> Artikel geht wieder runter
     Keine Rückfragen, in easyjob wird NICHTS gebucht.
+    Benutzer-Ausweis scannen -> Benutzer angemeldet; die folgenden Scans
+    merken sich seinen Namen (Pflicht, sobald Benutzer angelegt sind und
+    „Anmeldung erforderlich“ an ist). Abmeldung: Ausweis erneut scannen,
+    „Abmelden“ antippen oder nach USER_TIMEOUT_MIN ohne Scan.
 
 Aufbau (Details in ENTWICKLER.md):
 
@@ -18,6 +22,8 @@ Aufbau (Details in ENTWICKLER.md):
     Anzeige (index.html/app.js) ── fragt alle 0,7 s /api/state ab;
                                    Antippen eines Artikels -> /api/qr.svg (qr.py)
     Admin   (admin.html/admin.js) ─ /api/admin/*  (passwortgeschützt)
+                                   Ausweise drucken -> /admin/ausweise (badges.py,
+                                   code128.py, qr.py)
 
 Start: systemd-Dienst ``quickscan`` (siehe systemd/quickscan.service).
 Konfiguration: /etc/quickscan/config.env; Werte aus dem Admin-Bereich
@@ -36,6 +42,7 @@ from datetime import datetime, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import badges
 import qr
 from easyjob import EasyjobClient, OK, UNKNOWN, check_connection
 from settings import Settings
@@ -83,12 +90,18 @@ def env(name, default=""):
     return raw(name, default).strip()
 
 
-def _cm(v):
-    """Zentimeter-Angabe prüfen ("5", "5,5", 7.0): auf 2–20 begrenzt, ungültig -> None."""
+def _num(v, lo, hi):
+    """Zahl aus Formular/config.env ("5", "5,5", 7.0) auf lo–hi begrenzen; ungültig -> None."""
     try:
-        return round(min(20.0, max(2.0, float(str(v).replace(",", ".")))), 1)
+        return round(min(float(hi), max(float(lo), float(str(v).replace(",", ".")))), 2)
     except (TypeError, ValueError):
         return None
+
+
+def _cm(v):
+    """Zentimeter-Angabe für den QR-Code prüfen: auf 2–20 begrenzt, ungültig -> None."""
+    n = _num(v, 2, 20)
+    return None if n is None else round(n, 1)
 
 
 def truthy(v):
@@ -128,6 +141,9 @@ class Config:
             "title": env("TITLE", "Schnell-Entnahme Lager"),
             "show_cursor": truthy(env("SHOW_CURSOR", "1")),    # Mauszeiger auf der Anzeige
             "qr_size_cm": env("QR_SIZE_CM", "5"),              # QR-Code in der Zeile, Kantenlänge
+            "standby_min": env("DISPLAY_STANDBY_MIN", "10"),   # Bildschirm schwarz nach (0 = nie)
+            "require_user": truthy(env("REQUIRE_USER", "1")),  # Benutzer-Ausweis Pflicht
+            "user_timeout_min": env("USER_TIMEOUT_MIN", "2"),  # Abmeldung nach Minuten ohne Scan
             "scanner_mode": env("SCANNER_MODE", "evdev"),      # evdev | browser
             "scanner_layout": env("SCANNER_LAYOUT", "de"),     # de | us
         }
@@ -163,6 +179,8 @@ class Quickscan:
         self._ips, self._ips_time = [], 0.0          # IP-Cache für die Fußzeile
         self.reader = None                           # ScannerReader, falls gestartet
         self.layout_note = ""                        # Hinweis nach automatischer Layout-Umstellung
+        self.user = None                             # angemeldeter Benutzer {id,name,barcode,expires}
+        self.activity = 0                            # zählt jeden Scan hoch -> weckt die Anzeige auf
         threading.Thread(target=self._retry_loop, daemon=True).start()
         threading.Thread(target=self._health_loop, daemon=True).start()
 
@@ -176,33 +194,50 @@ class Quickscan:
     def scan(self, raw):
         """Einen gescannten Code verarbeiten (Einstiegspunkt für alle Scan-Quellen).
 
-        Ablauf: Doppel-Lesung? -> ignorieren. Lösch-Barcode? -> Liste archivieren
-        und leeren. Schon auf der Liste? -> entfernen. Sonst hinzufügen und den
-        Namen im Hintergrund aus easyjob holen (oder frisch aus dem Cache nehmen).
-        Rückgabe: {"result": "added"|"removed"|"ignored"|"cleared"|"empty", ...}
+        Ablauf: Doppel-Lesung? -> ignorieren. Benutzer-Ausweis? -> an-/abmelden.
+        Lösch-Barcode? -> Liste archivieren und leeren. Anmeldung Pflicht, aber
+        niemand angemeldet? -> ablehnen. Schon auf der Liste? -> entfernen. Sonst
+        hinzufügen und den Namen im Hintergrund aus easyjob holen (oder frisch
+        aus dem Cache nehmen). Jeder Eintrag merkt sich den angemeldeten Benutzer.
+        Rückgabe: {"result": "added"|"removed"|"ignored"|"cleared"|"empty"|
+                   "login"|"logout"|"rejected", ...}
         """
         code = "".join(ch for ch in (raw or "") if ch.isprintable()).strip()
         if not code:
             return {"result": "empty"}
         with self.lock:
+            self.activity += 1   # auch ignorierte Scans wecken die Anzeige aus dem Standby
             now = time.monotonic()
             if code == self.last_code and now - self.last_time < self.cfg.debounce_s:
                 return {"result": "ignored", "barcode": code}  # versehentliche Doppel-Lesung
             self.last_code, self.last_time = code, now
+            self._expire_user()
 
+            badge = self._find_user(code)
+            if badge:
+                return self._user_scan(badge)
+
+            user = self.user["name"] if self.user else None
             if code in self.cfg.clear_codes:
-                self.clear_list(code)
+                self.clear_list(code, user)
                 return {"result": "cleared"}
 
+            if not self.user and self.require_user():
+                self.store.log_action("abgelehnt (nicht angemeldet)", code)
+                self._event("need_user", code, None)
+                return {"result": "rejected", "barcode": code}
+            if self.user:   # jeder Scan verlängert die Anmeldung
+                self.user["expires"] = time.time() + self.user_timeout_s()
+
             if self.store.has(code):
-                name = self.store.remove(code)
-                self._event("removed", code, name)
-                return {"result": "removed", "barcode": code, "name": name}
+                name = self.store.remove(code, user)
+                self._event("removed", code, name, user)
+                return {"result": "removed", "barcode": code, "name": name, "user": user}
 
             name, updated = self.store.cached_name(code)
             status = "cached" if name else "pending"
-            self.store.add(code, name, status)
-            self._event("added", code, name)
+            self.store.add(code, name, status, user)
+            self._event("added", code, name, user)
 
         # Cache-Name frisch genug? Dann sofort fertig, sonst bei easyjob nachfragen.
         fresh = name and updated and \
@@ -211,13 +246,95 @@ class Quickscan:
             self.store.update_name(code, name, "ok")
         else:
             threading.Thread(target=self._resolve, args=(code,), daemon=True).start()
-        return {"result": "added", "barcode": code, "name": name}
+        return {"result": "added", "barcode": code, "name": name, "user": user}
 
-    def clear_list(self, code=""):
+    def clear_list(self, code="", user=None):
         """Liste ins Archiv der Freigabe kopieren und leeren. Aufrufer hält self.lock."""
-        archive = self.store.clear()
-        self._event("cleared", code, os.path.basename(archive) if archive else "")
+        archive = self.store.clear(user)
+        self._event("cleared", code, os.path.basename(archive) if archive else "", user)
         return archive
+
+    # ---- Benutzer (Ausweis scannen = anmelden) --------------------------------
+    def require_user(self):
+        """Muss vor dem Scannen ein Benutzer angemeldet sein? Nur wenn eingeschaltet
+        UND mindestens ein Benutzer existiert (sonst könnte niemand mehr scannen)."""
+        return truthy(self.settings.get("require_user")) and self.store.user_count() > 0
+
+    def user_timeout_s(self):
+        """Abmeldung nach so vielen Sekunden ohne Scan (USER_TIMEOUT_MIN, Standard 2 min).
+        Untergrenze 0,05 min (3 s) nur für Tests; im Admin-Bereich ab 1 min."""
+        n = _num(self.settings.get("user_timeout_min"), 0.05, 480)
+        return (2.0 if n is None else n) * 60
+
+    def standby_min(self):
+        """Bildschirm schwarz nach so vielen Minuten ohne Scan/Berührung (0 = nie)."""
+        n = _num(self.settings.get("standby_min"), 0, 240)
+        return 10.0 if n is None else n
+
+    def _find_user(self, code):
+        """Benutzer zum Code suchen – auch, wenn der Scanner auf dem anderen
+        Tastaturlayout steht (z. B. „QSUßABC234“ statt „QSU-ABC234“)."""
+        user = self.store.user_find(code)
+        if user or not self.store.user_count():
+            return user
+        try:
+            from scanner_evdev import translate
+        except Exception:
+            return None
+        for src, dst in (("de", "us"), ("us", "de")):
+            alt = translate(code, src, dst)
+            if alt != code:
+                user = self.store.user_find(alt)
+                if user:
+                    return user
+        return None
+
+    def _user_scan(self, badge):
+        """Ausweis gescannt: anmelden, Benutzer wechseln oder (eigener Ausweis
+        erneut) abmelden. Aufrufer hält self.lock."""
+        if self.user and self.user["id"] == badge["id"]:
+            self._logout("abgemeldet", "logout")
+            return {"result": "logout", "user": badge["name"]}
+        if self.user:
+            self._logout("abgemeldet (Benutzerwechsel)", None)
+        self.user = dict(badge, expires=time.time() + self.user_timeout_s())
+        self.store.log_action("angemeldet", "", None, badge["name"])
+        self._event("login", "", None, badge["name"])
+        log.info("Benutzer angemeldet: %s", badge["name"])
+        return {"result": "login", "user": badge["name"]}
+
+    def _logout(self, action, event):
+        """Angemeldeten Benutzer abmelden. Aufrufer hält self.lock."""
+        if not self.user:
+            return False
+        name = self.user["name"]
+        self.user = None
+        self.store.log_action(action, "", None, name)
+        if event:
+            self._event(event, "", None, name)
+        log.info("Benutzer %s: %s", action, name)
+        return True
+
+    def _expire_user(self):
+        """Anmeldung abgelaufen? Dann abmelden. Aufrufer hält self.lock."""
+        if self.user and time.time() >= self.user["expires"]:
+            self._logout("abgemeldet (Zeit abgelaufen)", "timeout")
+
+    def user_logout(self):
+        """„Abmelden“ auf der Anzeige angetippt (POST /api/user/logout)."""
+        with self.lock:
+            self.activity += 1
+            return self._logout("abgemeldet", "logout")
+
+    def user_info(self):
+        """Angemeldeter Benutzer für die Anzeige: Name + Restzeit, oder None."""
+        with self.lock:
+            self._expire_user()
+            u = self.user
+            if not u:
+                return None
+            return {"name": u["name"], "remaining_s": max(0, round(u["expires"] - time.time())),
+                    "timeout_s": round(self.user_timeout_s())}
 
     def _resolve(self, code):
         """Artikelname für einen Listeneintrag holen und speichern.
@@ -379,19 +496,27 @@ class Quickscan:
         self._ips, self._ips_time = ips, time.monotonic()
         return ips
 
-    def _event(self, typ, code, name):
-        """Letzte Aktion merken (added/removed/cleared) – die Anzeige zeigt daraus das Banner."""
-        self.last_event = {"type": typ, "barcode": code, "name": name,
+    def _event(self, typ, code, name, user=None):
+        """Letzte Aktion merken – die Anzeige zeigt daraus das Banner.
+        typ: added | removed | cleared | login | logout | timeout | need_user"""
+        self.last_event = {"type": typ, "barcode": code, "name": name, "user": user,
                            "id": time.time(), "status": None}
 
     def state(self):
         """Antwort für GET /api/state – alles, was die Vollbild-Anzeige braucht."""
         items = self.store.items()
+        user = self.user_info()                      # prüft auch den Timeout
         return {
             "version": self.store.version,           # ändert sich bei jeder Listenänderung
             "title": self.settings.get("title"),
             "show_cursor": truthy(self.settings.get("show_cursor")),
             "qr_size_cm": self.qr_size_cm(),
+            "standby_min": self.standby_min(),
+            "activity": self.activity,               # neuer Wert = gescannt -> Anzeige aufwecken
+            "user": user,                            # angemeldeter Benutzer oder None
+            "require_user": self.require_user(),
+            # Benutzer-Funktion in Gebrauch? (Spalte "Benutzer" und Anmeldefeld anzeigen)
+            "users_active": self.store.user_count() > 0 or any(i["user"] for i in items),
             "items": items,
             "count": len(items),
             "easyjob": {True: "online", False: "offline", None: "unbekannt"}[self.ej.online]
@@ -429,6 +554,9 @@ class Quickscan:
             "title": s.get("title") or "",
             "show_cursor": truthy(s.get("show_cursor")),
             "qr_size_cm": self.qr_size_cm(),
+            "standby_min": self.standby_min(),
+            "require_user": truthy(s.get("require_user")),
+            "user_timeout_min": self.user_timeout_s() / 60,
             "scanner_mode": self.scanner_mode(),
             "scanner_layout": s.get("scanner_layout") or "de",
             "easyjob_status": self.state()["easyjob"],
@@ -465,6 +593,16 @@ class Quickscan:
             size = _cm(data["qr_size_cm"])
             if size is not None:
                 values["qr_size_cm"] = size
+        if "standby_min" in data:
+            n = _num(data["standby_min"], 0, 240)
+            if n is not None:
+                values["standby_min"] = n
+        if "require_user" in data:
+            values["require_user"] = truthy(data["require_user"])
+        if "user_timeout_min" in data:
+            n = _num(data["user_timeout_min"], 0.05, 480)
+            if n is not None:
+                values["user_timeout_min"] = n
         if data.get("scanner_mode") in ("evdev", "browser"):
             values["scanner_mode"] = data["scanner_mode"]
         if data.get("scanner_layout") in ("de", "us"):
@@ -491,6 +629,60 @@ class Quickscan:
         ok, msgs = check_connection(self._client_from(data), str(data.get("barcode", "")).strip())
         return {"ok": ok, "messages": msgs}
 
+    def admin_users(self):
+        """Benutzerliste für den Admin-Bereich (GET /api/admin/users)."""
+        info = self.user_info()
+        return {"users": self.store.users(), "logged_in": info["name"] if info else None}
+
+    def admin_user_add(self, data):
+        """Benutzer anlegen (POST /api/admin/users {name, barcode}).
+        Rückgabe (HTTP-Status, Antwort)."""
+        name = " ".join(str(data.get("name", "")).split())
+        code = str(data.get("barcode", "")).strip()
+        if not name or len(name) > 40:
+            return 400, {"error": "Bitte einen Namen eingeben (höchstens 40 Zeichen)."}
+        if code:
+            if len(code) < 3 or len(code) > 40 or any(not 32 <= ord(c) <= 126 for c in code):
+                return 400, {"error": "Barcode: 3–40 Zeichen, nur Buchstaben, Ziffern und "
+                                      "einfache Sonderzeichen (keine Umlaute)."}
+            if code in self.cfg.clear_codes:
+                return 400, {"error": "Dieser Barcode ist zum Leeren der Liste reserviert."}
+        try:
+            user = self.store.user_add(name, code)
+        except ValueError as e:
+            return 400, {"error": str(e)}
+        self.store.log_action("benutzer angelegt", "", None, name)
+        log.info("Benutzer angelegt: %s", name)
+        return 200, {"ok": True, "user": user}
+
+    def admin_user_delete(self, data):
+        """Benutzer löschen (POST /api/admin/users/delete {id}). Ist er gerade
+        angemeldet, wird er abgemeldet."""
+        try:
+            user = self.store.user_get(int(data.get("id")))
+        except (TypeError, ValueError):
+            user = None
+        if not user:
+            return 404, {"error": "Benutzer nicht gefunden"}
+        with self.lock:
+            if self.user and self.user["id"] == user["id"]:
+                self._logout("abgemeldet (Benutzer gelöscht)", "logout")
+            self.store.user_delete(user["id"])
+        self.store.log_action("benutzer gelöscht", "", None, user["name"])
+        return 200, {"ok": True}
+
+    def badge_page(self, query):
+        """Druckseite /admin/ausweise: ?ids=1,2 (Standard alle) bzw. ?clear=1
+        für den Barcode „Liste leeren“."""
+        if (query.get("clear") or [""])[0] == "1":
+            code = sorted(self.cfg.clear_codes)[0] if self.cfg.clear_codes else "QUICKSCAN-LEEREN"
+            return badges.page([{"name": "Liste leeren", "barcode": code,
+                                 "note": "Scannen = Liste archivieren und leeren"}],
+                               "Barcode „Liste leeren“")
+        ids = {int(x) for x in ",".join(query.get("ids") or []).split(",") if x.strip().isdigit()}
+        users = [u for u in self.store.users() if not ids or u["id"] in ids]
+        return badges.page(users, "Quickscan – Benutzer-Ausweise")
+
 
 # =============================================================================
 # HTTP-Schnittstelle
@@ -502,6 +694,7 @@ class Quickscan:
 #   GET  /api/qr.svg?code=...   QR-Code eines Barcodes als SVG (Touch-Anzeige)
 #   POST /api/scan              {"barcode": "..."}  – nur vom Pi selbst*
 #   POST /api/clear             Liste leeren        – nur vom Pi selbst*
+#   POST /api/user/logout       Benutzer abmelden   – nur vom Pi selbst*
 #   GET  /api/admin/session     angemeldet?
 #   POST /api/admin/login       {"password": "..."} -> Cookie qs_admin
 #   POST /api/admin/logout
@@ -511,6 +704,10 @@ class Quickscan:
 #   GET  /api/admin/scanner     Scanner-Status/Rohdaten (Anmeldung nötig)
 #   POST /api/admin/password    {"old","new"}          (Anmeldung nötig)
 #   POST /api/admin/clear       Liste leeren           (Anmeldung nötig)
+#   GET  /api/admin/users       Benutzerliste          (Anmeldung nötig)
+#   POST /api/admin/users       {"name","barcode"} anlegen (Anmeldung nötig)
+#   POST /api/admin/users/delete {"id"}                (Anmeldung nötig)
+#   GET  /admin/ausweise?ids=…  Druckseite Ausweise    (Anmeldung nötig)
 #   * außer ALLOW_REMOTE_SCAN=1
 # POST-Anfragen müssen JSON sein (Schutz gegen CSRF über fremde Webseiten).
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -553,11 +750,20 @@ def make_handler(app):
             if path == "/api/admin/session":
                 return self._send(200, {"logged_in": self._is_admin(),
                                         "admin_enabled": app.settings.admin_enabled})
-            if path in ("/api/admin/settings", "/api/admin/scanner"):
+            if path in ("/api/admin/settings", "/api/admin/scanner", "/api/admin/users"):
                 if not self._is_admin():
                     return self._send(401, {"error": "nicht angemeldet"})
+                if path.endswith("users"):
+                    return self._send(200, app.admin_users())
                 return self._send(200, app.admin_settings() if path.endswith("settings")
                                   else app.scanner_status())
+            if path == "/admin/ausweise":
+                # Druckseite für Benutzer-Ausweise (Code 128 + QR), nur mit Admin-Anmeldung
+                if not self._is_admin():
+                    return self._send(302, b"", headers={"Location": "/admin"})
+                query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+                return self._send(200, app.badge_page(query).encode("utf-8"),
+                                  "text/html; charset=utf-8")
             if path == "/api/qr.svg":
                 # QR-Code für das Antippen eines Artikels in der Anzeige (app.js showQr)
                 query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
@@ -607,6 +813,8 @@ def make_handler(app):
                 with app.lock:
                     app.clear_list()
                 return self._send(200, {"result": "cleared"})
+            if path == "/api/user/logout":
+                return self._send(200, {"ok": app.user_logout()})
             self._send(404, {"error": "not found"})
 
         def _admin_post(self, path, data):
@@ -648,6 +856,10 @@ def make_handler(app):
                 with app.lock:
                     archive = app.clear_list("admin")
                 return self._send(200, {"ok": True, "archive": os.path.basename(archive or "")})
+            if path == "/api/admin/users":
+                return self._send(*app.admin_user_add(data))
+            if path == "/api/admin/users/delete":
+                return self._send(*app.admin_user_delete(data))
             self._send(404, {"error": "not found"})
 
     return Handler

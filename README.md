@@ -3,6 +3,7 @@
 Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie erscheinen mit ihrem easyjob-Namen auf einer Liste im Vollbild.
 
 * **1× scannen = rein**, **2× scannen = raus**. Es gibt keine Rückfragen.
+* Optional mit **Benutzer-Anmeldung**: zuerst den eigenen Benutzer-Ausweis scannen, dann die Artikel. Jeder Eintrag merkt sich, wer ihn gescannt hat.
 * **In easyjob wird nichts gebucht.** Der Pi fragt nur den Artikelnamen zum Barcode ab.
 * Die Liste liegt als **CSV-Datei auf einer Netzwerkfreigabe**, damit die entnommenen Artikel später in easyjob nachgebucht werden können.
 * Ist easyjob nicht erreichbar, läuft trotzdem alles weiter. Bekannte Namen kommen aus dem Cache, fehlende Namen werden automatisch nachgeladen.
@@ -13,7 +14,7 @@ Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie
 |---|---|
 | Raspberry Pi 4 oder 5 (ab 2 GB) | mit **Raspberry Pi OS** (mit Desktop oder Lite), Bookworm oder neuer |
 | USB-Barcodescanner | arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig: Ohne Enter gilt der Code nach einer kurzen Pause als vollständig |
-| Bildschirm per HDMI | optional als **Touchscreen** (USB-Touch): Antippen eines Artikels zeigt seinen QR-Code |
+| Bildschirm per HDMI | optional als **Touchscreen** (USB-Touch): Antippen eines Artikels zeigt seinen QR-Code, lange Listen lassen sich per Wischen scrollen |
 | Netzwerk zum easyjob-Server | WebApi-Port, Standard **8008** |
 | easyjob-Benutzer für die WebApi | **eigenen Benutzer mit reinen Leserechten** anlegen, z. B. `quickscan` |
 
@@ -67,8 +68,10 @@ Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und 
 * **Verbindung testen**, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer/Passwort nicht stimmen.
 * die **Überschrift** auf dem Bildschirm ändern und den **Mauszeiger** auf dem Bildschirm ein- oder ausblenden (Standard: sichtbar; wirkt sofort),
 * die **Größe des QR-Codes** in cm einstellen, der beim Antippen eines Artikels erscheint (Standard 5 cm; am Bildschirm mit dem Lineal nachmessen und bei Bedarf anpassen),
+* den **Display-Standby** einstellen: Bildschirm schwarz nach so vielen Minuten ohne Scan oder Berührung (Standard 10, 0 = nie),
+* **Benutzer** anlegen und löschen, **Ausweise drucken**, festlegen, ob die **Anmeldung Pflicht** ist, und nach wie vielen Minuten ohne Scan automatisch **abgemeldet** wird (Standard 2),
 * den **Scanner** einstellen (direkt lesen oder über den Browser, Tastaturlayout Deutsch/US) und **live sehen, was der Scanner sendet**: Gerät, Code, Tippgeschwindigkeit, und ob der Scan auf die Liste kam,
-* die **Liste als CSV herunterladen** oder **leeren** (sie wird vorher archiviert),
+* die **Liste als CSV herunterladen** oder **leeren** (sie wird vorher archiviert) und den **Barcode „Liste leeren“ drucken**,
 * das **Admin-Passwort ändern**.
 
 Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es in `/var/lib/quickscan/settings.json`, nur für den Dienst lesbar. Die Verbindung zum Admin-Bereich ist unverschlüsseltes HTTP, deshalb nur im internen Netz nutzen.
@@ -82,14 +85,25 @@ Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es 
 | Barcode ist in easyjob unbekannt | kommt rot als **UNBEKANNT** auf die Liste, mit tiefem Ton. Noch mal scannen nimmt ihn wieder runter |
 | easyjob offline | Name aus dem Cache (Hinweis „aus Cache“) oder „easyjob offline“. Der Name wird automatisch nachgeladen, sobald easyjob wieder da ist |
 | Barcode **`QUICKSCAN-LEEREN`** scannen | Liste wird ins Archiv kopiert und geleert |
+| **Benutzer-Ausweis** scannen | Benutzer ist angemeldet (oben rechts mit Restzeit), die folgenden Artikel bekommen seinen Namen |
+| eigenen Ausweis erneut scannen oder oben „Abmelden“ antippen | Benutzer ist abgemeldet |
+| Artikel scannen, ohne angemeldet zu sein (wenn Anmeldung Pflicht) | rot „Nicht angemeldet“, tiefer Ton, **nichts wird gebucht** |
 
-**Touchscreen oder Maus:** Tippt oder klickt man in der Liste auf einen Artikel, wird die Zeile etwas höher und rechts im Feld „Barcode“ erscheint sein **QR-Code**, etwa 5 × 5 cm groß, z. B. zum Abscannen mit einem Handscanner oder Handy. Er verschwindet durch erneutes Antippen der Zeile, nach 30 Sekunden oder beim nächsten Scan. Die Größe lässt sich im Admin-Bereich einstellen. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Zoomen, Wischen und Kontextmenü sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
+**Benutzer-Anmeldung:** Sobald im Admin-Bereich Benutzer angelegt sind, meldet man sich vor dem Scannen mit seinem **Benutzer-Ausweis** an. Oben rechts steht dann der Name und die Zeit bis zur automatischen Abmeldung („noch 1:45“). Jeder Scan setzt diese Zeit neu; nach der eingestellten Zeit ohne Scan (Standard 2 Minuten) ist man abgemeldet und muss den Ausweis erneut scannen. Ein anderer Ausweis wechselt direkt den Benutzer. In der Liste und in der CSV-Datei steht bei jedem Eintrag, wer ihn gescannt hat.
+
+**Benutzer-Ausweise erzeugen und drucken:** Admin-Bereich → *Benutzer* → Namen eintragen → **Benutzer anlegen**. Der Pi erzeugt einen eindeutigen Barcode (z. B. `QSU-7KMP3R`). Mit **Ausweis drucken** bzw. **Alle Ausweise drucken** öffnet sich eine Druckseite mit Karten im Scheckkartenformat (10 pro A4-Seite): Name, Strichcode (Code 128) und QR-Code mit demselben Inhalt. Beim Drucken „Tatsächliche Größe“ bzw. 100 % wählen, ausschneiden, am besten laminieren. Den Strichcode liest jeder Scanner, den QR-Code nur 2D-Scanner. Hat jemand schon einen Mitarbeiterausweis mit Barcode, kann man beim Anlegen dessen Code eintragen, dann funktioniert dieser Ausweis direkt. Vor dem ersten Einsatz einen gedruckten Ausweis testen: Im Admin-Bereich unter *Scanner* → „Letzte Eingaben“ muss „Benutzer angemeldet“ erscheinen.
+
+**Datum:** Links in jeder Zeile stehen Wochentag, Datum und Uhrzeit des Scans (z. B. „Do 10.12. 08:14“), damit man sieht, seit wann ein Artikel draußen ist.
+
+**Touchscreen oder Maus:** Tippt oder klickt man in der Liste auf einen Artikel, wird die Zeile etwas höher und rechts im Feld „Barcode“ erscheint sein **QR-Code**, etwa 5 × 5 cm groß, z. B. zum Abscannen mit einem Handscanner oder Handy. Er verschwindet durch erneutes Antippen der Zeile, nach 30 Sekunden oder beim nächsten Scan. Die Größe lässt sich im Admin-Bereich einstellen. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Ist die Liste länger als der Bildschirm, lässt sie sich mit dem Finger nach oben und unten **scrollen** (oder mit dem Mausrad). Bei jedem neuen Scan und nach einer Minute ohne Berührung springt sie wieder nach oben zu den neuesten Einträgen. Zoomen, seitliches Wischen und Kontextmenü sind im Vollbild abgeschaltet.
+
+**Display-Standby:** Nach 10 Minuten ohne Scan oder Berührung wird der Bildschirm schwarz (im Admin-Bereich einstellbar, 0 = nie). Ein Scan, eine Berührung, ein Mausklick oder eine Mausbewegung schaltet ihn wieder ein. Die erste Berührung weckt nur auf und löst sonst nichts aus. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
 
 Oben rechts zeigt eine **Status-LED** die easyjob-Verbindung: **grün** heißt verbunden, **rot blinkend** heißt offline, **gelb** heißt Prüfung läuft, **grau** heißt noch nicht eingerichtet. Der Pi prüft das jede Minute (`HEALTH_SECONDS`). In der Fußzeile stehen die **aktuellen IP-Adressen** des Pi, die Adresse des Admin-Bereichs und der Freigabe sowie der Gerätename.
 
 Liest der Scanner denselben Code innerhalb von 2 Sekunden zweimal direkt hintereinander, gilt das als versehentliche Doppel-Lesung und wird ignoriert. Wer einen Artikel sofort wieder rausnehmen will, wartet kurz. Die Zeit ist mit `DEBOUNCE_SECONDS` einstellbar.
 
-Für das Leeren einfach einen Code-128-Barcode mit dem Inhalt `QUICKSCAN-LEEREN` ausdrucken, z. B. mit einem Online-Barcode-Generator, und am Arbeitsplatz aufhängen. Der Inhalt ist in der Konfiguration änderbar.
+Den Barcode zum Leeren druckt man im Admin-Bereich unter *Liste* → **Barcode „Liste leeren“ drucken** und hängt ihn am Arbeitsplatz auf. Der Inhalt (`QUICKSCAN-LEEREN`) ist in der Konfiguration änderbar.
 
 ## Dateifreigabe
 
@@ -97,8 +111,8 @@ Im Windows-Explorer `\\<IP-des-Pi>\quickscan` öffnen, am Mac `smb://<IP-des-Pi>
 
 | Datei | Inhalt |
 |---|---|
-| `quickscan_liste.csv` | **aktuelle Liste**: `Barcode;Artikel;Gescannt_am;Status` |
-| `protokoll.csv` | jeder Scan mit Zeit und Aktion (rein/raus/geleert) |
+| `quickscan_liste.csv` | **aktuelle Liste**: `Barcode;Artikel;Gescannt_am;Status;Benutzer` |
+| `protokoll.csv` | jeder Scan mit Zeit, Aktion und Benutzer (rein/raus/geleert/angemeldet/abgemeldet/abgelehnt) |
 | `archiv/liste_JJJJ-MM-TT_HHMMSS.csv` | Stand der Liste bei jedem Leeren |
 
 Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich in Excel direkt richtig.
@@ -111,6 +125,9 @@ Die easyjob-Zugangsdaten und die Überschrift stellt man am einfachsten im Admin
 
 * `TITLE` – Überschrift auf dem Bildschirm
 * `QR_SIZE_CM` – Kantenlänge des QR-Codes beim Antippen eines Artikels in cm (Standard 5, erlaubt 2–20, auch im Admin-Bereich einstellbar)
+* `DISPLAY_STANDBY_MIN` – Bildschirm schwarz nach so vielen Minuten ohne Aktivität (Standard 10, 0 = nie)
+* `REQUIRE_USER` – `1` (Standard): Anmeldung per Benutzer-Ausweis ist Pflicht, sobald Benutzer angelegt sind; `0` = freiwillig
+* `USER_TIMEOUT_MIN` – automatische Abmeldung nach so vielen Minuten ohne Scan (Standard 2)
 * `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar, aber nur zum Ansehen. Scannen und Leeren geht nur am Pi selbst, außer man setzt `ALLOW_REMOTE_SCAN=1`. `127.0.0.1` heißt: nur am Pi.
 * `SCANNER_MODE` – Standard `evdev`: der Dienst liest den Scanner direkt, egal welches Fenster aktiv ist. `browser` lässt den Scanner ins Browserfenster tippen. Beides lässt sich auch im Admin-Bereich umstellen.
 * `EASYJOB_VERIFY_TLS=0` – bei `https` mit selbstsigniertem Zertifikat
@@ -160,6 +177,8 @@ app/settings.py        Einstellungen aus dem Admin-Bereich
 app/static/admin.*     Admin-Bereich
 app/scanner_evdev.py   Scanner direkt lesen (alle Tastatur-Geräte, Handeingabe-Filter)
 app/qr.py              QR-Code-Erzeugung (nur Standardbibliothek) für das Antippen am Touchscreen
+app/code128.py         Strichcode-Erzeugung (Code 128) für die Benutzer-Ausweise
+app/badges.py          Druckseite für Benutzer-Ausweise und den Barcode „Liste leeren“
 app/static/            Vollbild-Anzeige
 install.sh             Installation inkl. Dienst, Samba, Kiosk (cage oder Desktop)
 systemd/               Dienste (quickscan, quickscan-kiosk für Lite)

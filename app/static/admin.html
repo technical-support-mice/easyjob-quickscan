@@ -72,11 +72,47 @@
           <input type="number" id="qr_size_cm" min="2" max="20" step="0.5">
           <small>Kantenlänge, Standard 5. Je nach Bildschirm weicht die echte Größe etwas ab: mit dem Lineal nachmessen und anpassen.</small>
         </label>
+        <label>Bildschirm schwarz schalten nach … Minuten ohne Scan oder Berührung
+          <input type="number" id="standby_min" min="0" max="240" step="1">
+          <small>0 = nie. Ein Scan, eine Berührung, ein Mausklick oder eine Mausbewegung weckt den Bildschirm wieder; die weckende Berührung löst sonst nichts aus.</small>
+        </label>
         <div class="buttons">
           <button type="button" id="testBtn" class="secondary">Verbindung testen</button>
           <button type="submit">Speichern</button>
         </div>
         <div id="settingsMsg" class="msg"></div>
+      </form>
+    </section>
+
+    <!-- Benutzer + Ausweise  ->  /api/admin/users, Druckseite /admin/ausweise -->
+    <section>
+      <h2>Benutzer</h2>
+      <p class="small">Vor dem Scannen meldet man sich mit seinem <b>Benutzer-Ausweis</b> an: Ausweis scannen, danach die Artikel.
+        Jeder Eintrag merkt sich den Namen (Anzeige und CSV). Abmelden: Ausweis erneut scannen, „Abmelden“ auf dem Bildschirm
+        antippen oder automatisch nach der eingestellten Zeit ohne Scan.</p>
+      <form id="userSettingsForm">
+        <label class="check"><input type="checkbox" id="require_user"> Anmeldung erforderlich (ohne Anmeldung werden Artikel-Scans abgelehnt; gilt erst, wenn mindestens ein Benutzer angelegt ist)</label>
+        <label>Automatisch abmelden nach … Minuten ohne Scan
+          <input type="number" id="user_timeout_min" min="1" max="480" step="1">
+          <small>Jeder Scan setzt die Zeit neu. Danach muss der Ausweis erneut gescannt werden.</small>
+        </label>
+        <button type="submit" class="secondary">Speichern</button>
+        <div id="userSettingsMsg" class="msg"></div>
+      </form>
+      <h3>Angelegte Benutzer <small id="userLoggedIn" style="display:inline"></small></h3>
+      <table class="scans users"><thead><tr><th>Name</th><th>Barcode</th><th></th></tr></thead>
+        <tbody id="userList"><tr><td colspan="3">noch keine</td></tr></tbody></table>
+      <form id="userAddForm" class="adduser">
+        <label>Name <input id="newUserName" maxlength="40" autocomplete="off"></label>
+        <label>Barcode (optional)
+          <input id="newUserCode" maxlength="40" autocomplete="off" placeholder="leer = automatisch erzeugen">
+          <small>Nur ausfüllen, wenn ein vorhandener Ausweis benutzt werden soll (z. B. Mitarbeiterkarte mit Barcode).</small>
+        </label>
+        <div class="buttons">
+          <button type="submit">Benutzer anlegen</button>
+          <button type="button" id="printAll" class="secondary">Alle Ausweise drucken</button>
+        </div>
+        <div id="userMsg" class="msg"></div>
       </form>
     </section>
 
@@ -115,6 +151,7 @@
       <p>Aktuell <b id="count">0</b> Artikel auf der Liste. Die Datei liegt auf der Freigabe <code>\\&lt;Pi&gt;\quickscan</code>.</p>
       <div class="buttons">
         <a class="button secondary" href="/quickscan_liste.csv" download>Liste als CSV herunterladen</a>
+        <button type="button" id="printClear" class="secondary">Barcode „Liste leeren“ drucken</button>
         <button type="button" id="clearBtn" class="danger">Liste leeren (wird archiviert)</button>
       </div>
       <div id="clearMsg" class="msg"></div>

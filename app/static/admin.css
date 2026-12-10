@@ -43,3 +43,8 @@ table.scans th { text-align: left; color: #66717f; font-weight: 600; border-bott
 table.scans td { border-bottom: 1px solid #eef1f5; padding: 5px 6px; vertical-align: top; }
 table.scans td.code { font-family: "DejaVu Sans Mono", monospace; }
 .ok { color: #1e7a3c; } .warn { color: #b26b00; } .err { color: #b42318; }
+/* Benutzer: Tabelle mit Knöpfen je Zeile, Formular zum Anlegen */
+table.users td { vertical-align: middle; }
+table.users td.actions { text-align: right; white-space: nowrap; }
+table.users td.actions button { padding: 5px 10px; font-size: 13px; margin-left: 6px; }
+form.adduser { margin-top: 16px; padding-top: 12px; border-top: 1px solid #eef1f5; }

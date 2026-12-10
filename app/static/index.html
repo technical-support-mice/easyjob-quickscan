@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <!--
   Quickscan – Anzeige (Vollbild am Pi, Adresse "/")
-  Aufbau:  Kopfzeile (Titel, Zähler, easyjob-LED, Uhr)
-           Banner   (Rückmeldung zum letzten Scan)
-           Tabelle  (Zeit | Artikel | Barcode), neueste oben
+  Aufbau:  Kopfzeile (Titel, angemeldeter Benutzer, Zähler, easyjob-LED, Datum/Uhr)
+           Banner   (Rückmeldung zum letzten Scan bzw. "bitte Ausweis scannen")
+           Tabelle  (Datum/Zeit | Artikel | Benutzer | Barcode), neueste oben,
+                    per Touch scrollbar; Spalte Benutzer nur, wenn Benutzer angelegt sind
            Fußzeile (IP-Adressen, Admin-Adresse, Freigabe, Hostname)
+           Standby  (schwarze Fläche über allem, nach DISPLAY_STANDBY_MIN ohne Aktivität)
   Inhalt wird komplett von app.js aus /api/state gefüllt; hier steht nur
   das Gerüst. Farben/Größen in style.css (Größen in vh/vw = passt sich jedem
   Bildschirm an).
@@ -26,23 +28,27 @@
 <header>
   <h1 id="title">Schnell-Entnahme Lager</h1>
   <div class="meta">
+    <!-- angemeldeter Benutzer + Restzeit, gefüllt von renderUser() -->
+    <span id="user" class="userbox" hidden><span id="userName"></span><span id="userLeft" class="left"></span><button id="userLogout" type="button">Abmelden</button></span>
     <span id="count" class="count">0</span><span class="countlabel">Artikel</span>
     <span id="ej" class="ej"><span class="led"></span><span id="ejText">easyjob …</span></span>
-    <span id="clock" class="clock"></span>
+    <span id="clock" class="clock"><span id="clockDate"></span><span id="clockTime"></span></span>
   </div>
 </header>
-<!-- Banner: Klasse idle|added|removed|unknown|cleared, gesetzt von showBanner() -->
+<!-- Banner: Klasse idle|need|added|removed|unknown|cleared|login|logout, gesetzt von showBanner() -->
 <div id="banner" class="banner idle">Bereit – Artikel scannen (1× scannen = rein, 2× scannen = raus)</div>
 <!-- Liste: Zeilen erzeugt render() in app.js -->
-<main>
-  <table>
-    <thead><tr><th class="c-time">Zeit</th><th>Artikel</th><th class="c-code">Barcode</th></tr></thead>
+<main id="main">
+  <table id="tbl">
+    <thead><tr><th class="c-time">Datum / Zeit</th><th>Artikel</th><th class="c-user">Benutzer</th><th class="c-code">Barcode</th></tr></thead>
     <tbody id="list"></tbody>
   </table>
   <div id="empty" class="empty">Liste ist leer</div>
 </main>
 <!-- Fußzeile: gefüllt von renderFooter() in app.js -->
 <footer id="footer"></footer>
+<!-- Display-Standby: schwarz über allem; Scan oder Berührung weckt auf (app.js) -->
+<div id="standby" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

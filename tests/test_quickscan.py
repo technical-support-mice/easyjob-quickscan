@@ -12,6 +12,7 @@ Neuen easyjob-Fall testen: Antwort in tools/mock_easyjob.py ergänzen und hier
 einen test_…-Fall schreiben.
 """
 import csv
+import http.client
 import json
 import os
 import socket
@@ -122,7 +123,7 @@ class QuickscanTest(unittest.TestCase):
         # Doppel-Lesung: derselbe Code direkt nochmal innerhalb DEBOUNCE_SECONDS wird ignoriert
         self.assertEqual(self.scan("4001")["result"], "ignored")
         rows = self.csv_rows()
-        self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status"])
+        self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer"])
         self.assertEqual({r[0] for r in rows[1:]}, {"@si1", "9999"})
         log = self.csv_rows("protokoll.csv")
         self.assertEqual([r[1] for r in log[1:]], ["rein", "rein", "rein", "raus"])
@@ -334,6 +335,140 @@ class QuickscanTest(unittest.TestCase):
             code, _, _ = self.post("/api/admin/settings", {"qr_size_cm": sent}, cookie)
             self.assertEqual(code, 200)
             self.assertEqual(self.state()["qr_size_cm"], expected, sent)
+
+    def admin_get(self, path, cookie):
+        """GET mit Sitzungs-Cookie, JSON-Antwort."""
+        return json.loads(urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{self.qs_port}{path}", headers={"Cookie": cookie})).read())
+
+    def raw_get(self, path, cookie=None):
+        """GET ohne Weiterleitung zu folgen; liefert (Status, Header, Text)."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.qs_port, timeout=5)
+        conn.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+        r = conn.getresponse()
+        body = r.read().decode("utf-8", "replace")
+        conn.close()
+        return r.status, r.headers, body
+
+    def test_users_login_flow(self):
+        """Benutzer: anlegen, Pflicht-Anmeldung, Ausweis scannen = anmelden/wechseln/abmelden,
+        Einträge merken sich den Benutzer (Anzeige, CSV, Protokoll)."""
+        st = self.state()
+        self.assertFalse(st["users_active"])
+        self.assertFalse(st["require_user"])      # ohne Benutzer keine Pflicht
+        self.assertEqual(self.scan("4001")["result"], "added")
+        self.assertEqual(self.state()["items"][0]["user"], "")
+
+        _, cookie = self.login()
+        code, data, _ = self.post("/api/admin/users", {"name": "  Max   Muster "}, cookie)
+        self.assertEqual(code, 200)
+        max_code = data["user"]["barcode"]
+        self.assertEqual(data["user"]["name"], "Max Muster")
+        self.assertRegex(max_code, r"^QSU-[A-HJ-NP-X2-9]{6}$")   # ohne Y/Z, 0/O, 1/I
+        self.assertEqual(self.post("/api/admin/users", {"name": "Eva", "barcode": "MA-1234"}, cookie)[0], 200)
+        self.assertEqual(self.post("/api/admin/users", {"name": "X", "barcode": "ma-1234"}, cookie)[0], 400)
+        self.assertEqual(self.post("/api/admin/users", {"name": "X", "barcode": "QUICKSCAN-LEEREN"}, cookie)[0], 400)
+        self.assertEqual(self.post("/api/admin/users", {"name": "X", "barcode": "Müller"}, cookie)[0], 400)
+        self.assertEqual(self.post("/api/admin/users", {"name": " "}, cookie)[0], 400)
+        self.assertEqual([u["name"] for u in self.admin_get("/api/admin/users", cookie)["users"]],
+                         ["Eva", "Max Muster"])
+
+        st = self.state()
+        self.assertTrue(st["users_active"] and st["require_user"])
+        self.assertIsNone(st["user"])
+        # ohne Anmeldung: abgelehnt, nichts gebucht
+        self.assertEqual(self.scan("4002")["result"], "rejected")
+        self.assertEqual(self.state()["last_event"]["type"], "need_user")
+        self.assertNotIn("4002", self.items_settled())
+
+        self.assertEqual(self.scan(max_code), {"result": "login", "user": "Max Muster"})
+        st = self.state()
+        self.assertEqual(st["user"]["name"], "Max Muster")
+        self.assertTrue(0 < st["user"]["remaining_s"] <= 120)
+        self.assertEqual(self.scan("4002")["result"], "added")
+        self.assertEqual(self.items_settled()["4002"]["user"], "Max Muster")
+        rows = {r[0]: r for r in self.csv_rows()[1:]}
+        self.assertEqual(rows["4002"][4], "Max Muster")
+        self.assertEqual(rows["4001"][4], "")
+
+        # anderer Ausweis (Groß-/Kleinschreibung egal) = Benutzerwechsel
+        self.assertEqual(self.scan("ma-1234")["result"], "login")
+        res = self.scan("4002")
+        self.assertEqual((res["result"], res["user"]), ("removed", "Eva"))
+        time.sleep(0.6)
+        self.assertEqual(self.scan("ma-1234")["result"], "logout")   # eigener Ausweis erneut
+        self.assertIsNone(self.state()["user"])
+        self.assertEqual(self.scan("4003")["result"], "rejected")
+
+        # Scanner auf US-Layout, Pi nimmt Deutsch an: aus "-" wird "ß" – trotzdem erkannt
+        self.assertEqual(self.scan(max_code.replace("-", "ß"))["result"], "login")
+        self.assertEqual(self.post("/api/user/logout", {})[1], {"ok": True})
+        self.assertIsNone(self.state()["user"])
+
+        log = [(r[1], r[4]) for r in self.csv_rows("protokoll.csv")[1:]]
+        for entry in (("abgelehnt (nicht angemeldet)", ""), ("angemeldet", "Max Muster"),
+                      ("rein", "Max Muster"), ("abgemeldet (Benutzerwechsel)", "Max Muster"),
+                      ("raus", "Eva"), ("abgemeldet", "Eva")):
+            self.assertIn(entry, log)
+
+        # Pflicht ausgeschaltet: Scannen ohne Anmeldung geht wieder
+        self.post("/api/admin/settings", {"require_user": False}, cookie)
+        self.assertFalse(self.state()["require_user"])
+        self.assertEqual(self.scan("4003")["result"], "added")
+
+    def test_user_timeout(self):
+        """Automatische Abmeldung nach USER_TIMEOUT_MIN ohne Scan; jeder Scan verlängert."""
+        _, cookie = self.login()
+        code, data, _ = self.post("/api/admin/users", {"name": "Tom"}, cookie)
+        self.post("/api/admin/settings", {"user_timeout_min": 0.05}, cookie)   # 3 Sekunden
+        self.assertEqual(self.scan(data["user"]["barcode"])["result"], "login")
+        time.sleep(2)
+        self.assertEqual(self.scan("4001")["result"], "added")   # verlängert auf 3 s
+        time.sleep(2)
+        self.assertEqual(self.state()["user"]["name"], "Tom")
+        time.sleep(1.5)
+        st = self.state()
+        self.assertIsNone(st["user"])
+        self.assertEqual(st["last_event"]["type"], "timeout")
+        self.assertEqual(self.scan("4002")["result"], "rejected")
+        self.assertIn("abgemeldet (Zeit abgelaufen)", [r[1] for r in self.csv_rows("protokoll.csv")])
+
+    def test_badge_page_and_delete(self):
+        """Druckseite: nur mit Anmeldung, Namen sicher eingesetzt, Code 128 + QR als SVG;
+        gelöschter Benutzer ist kein Ausweis mehr."""
+        self.assertEqual(self.raw_get("/admin/ausweise")[0], 302)
+        _, cookie = self.login()
+        code, data, _ = self.post("/api/admin/users", {"name": "<Anna & Co>"}, cookie)
+        badge = data["user"]["barcode"]
+        status, headers, page = self.raw_get("/admin/ausweise", cookie)
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn("&lt;Anna &amp; Co&gt;", page)
+        self.assertNotIn("<Anna", page)
+        self.assertIn(badge, page)
+        self.assertGreaterEqual(page.count("<svg"), 2)
+        status, _, page = self.raw_get("/admin/ausweise?clear=1", cookie)
+        self.assertIn("QUICKSCAN-LEEREN", page)
+        self.assertEqual(self.scan(badge)["result"], "login")
+        uid = data["user"]["id"]
+        self.assertEqual(self.post("/api/admin/users/delete", {"id": uid}, cookie)[0], 200)
+        self.assertIsNone(self.state()["user"])                 # war angemeldet -> abgemeldet
+        self.assertEqual(self.post("/api/admin/users/delete", {"id": uid}, cookie)[0], 404)
+        time.sleep(0.6)
+        self.assertEqual(self.scan(badge)["result"], "added")   # jetzt ein normaler Barcode
+
+    def test_standby_setting_and_activity(self):
+        """Display-Standby: Standard 10 min, 0 = nie, auf 240 begrenzt; jeder Scan zählt
+        state.activity hoch (auch eine ignorierte Doppel-Lesung), damit die Anzeige aufwacht."""
+        self.assertEqual(self.state()["standby_min"], 10.0)
+        _, cookie = self.login()
+        for sent, expected in ((0, 0.0), ("5", 5.0), (999, 240.0)):
+            self.post("/api/admin/settings", {"standby_min": sent}, cookie)
+            self.assertEqual(self.state()["standby_min"], expected)
+        a = self.state()["activity"]
+        self.scan("4001")
+        self.assertEqual(self.scan("4001")["result"], "ignored")
+        self.assertEqual(self.state()["activity"], a + 2)
 
     def test_admin_password_change_and_clear(self):
         """Admin-Passwort ändern (altes gilt nicht mehr) und Liste über den Admin leeren."""

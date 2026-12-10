@@ -146,6 +146,7 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
   <h3>Was das System macht</h3>
   <ul>
     <li><b>1× scannen = rein, 2× scannen = raus.</b> Es gibt keine Rückfragen und keine Dialoge.</li>
+    <li><b>Benutzer-Anmeldung per Ausweis.</b> Zuerst den eigenen Benutzer-Ausweis scannen, dann die Artikel. Jeder Eintrag merkt sich, wer ihn gescannt hat (Anzeige und CSV). Die Ausweise werden im Admin-Bereich erzeugt und gedruckt.</li>
     <li><b>Nur lesender Zugriff auf easyjob.</b> Der Pi fragt ausschließlich den Artikelnamen zum Barcode ab. In easyjob wird nichts gebucht, reserviert oder verändert.</li>
     <li><b>CSV-Datei auf einer Netzwerkfreigabe.</b> Die aktuelle Liste liegt jederzeit als <code>quickscan_liste.csv</code> auf der Freigabe <code>\\&lt;IP-des-Pi&gt;\quickscan</code>. Daraus wird später in easyjob nachgebucht.</li>
     <li><b>Robust bei Ausfällen.</b> Ist easyjob nicht erreichbar, läuft die Liste weiter. Bekannte Namen kommen aus einem Cache, fehlende Namen werden automatisch nachgeladen, sobald easyjob wieder da ist.</li>
@@ -155,7 +156,7 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
   <h3>So läuft ein Scan ab</h3>
   <ol>
     <li>Der Scanner liest den Barcode und sendet ihn wie eine Tastatur an den Pi.</li>
-    <li>Der Quickscan-Dienst liest den Scanner direkt und erhält den Code.</li>
+    <li>Der Quickscan-Dienst liest den Scanner direkt und erhält den Code. Ist es ein Benutzer-Ausweis, wird dieser Benutzer angemeldet.</li>
     <li>Ist der Code noch nicht auf der Liste, kommt er drauf (grünes Banner „REIN“). Ist er schon drauf, wird er entfernt (oranges Banner „RAUS“).</li>
     <li>Für neue Einträge fragt der Dienst im Hintergrund easyjob nach dem Artikelnamen und trägt ihn nach. Das dauert meist weniger als eine Sekunde.</li>
     <li>Nach jeder Änderung wird die CSV-Datei auf der Freigabe neu geschrieben.</li>
@@ -163,7 +164,7 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
 
   <figure>
     <img src="anzeige-rein.png" style="width:92%" alt="Anzeige nach einem Scan">
-    <figcaption>Abbildung 1: Anzeige direkt nach einem Scan. Grünes Banner „REIN“, die neue Zeile leuchtet kurz auf. Oben rechts die easyjob-LED, unten IP-Adresse, Admin-Adresse und Freigabe.</figcaption>
+    <figcaption>Abbildung 1: Anzeige direkt nach einem Scan. Grünes Banner „REIN“ mit Artikel und Benutzer, die neue Zeile leuchtet kurz auf. Oben der angemeldete Benutzer mit Restzeit, die easyjob-LED und Datum/Uhrzeit, unten IP-Adresse, Admin-Adresse und Freigabe.</figcaption>
   </figure>
 
   <h3>Grundsätze</h3>
@@ -186,7 +187,7 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
     <tr><td>Bildschirm</td><td>per HDMI. Die Anzeige passt sich jeder Auflösung an (Full HD empfohlen). Optional als <b>Touchscreen</b> (Touch per USB): Antippen eines Artikels zeigt seinen QR-Code in der Zeile.</td></tr>
     <tr><td>Netzwerk</td><td>LAN oder WLAN mit Verbindung zum easyjob-Server (WebApi, meist Port 8008, oder https).</td></tr>
     <tr><td>easyjob-Benutzer</td><td>eigener Benutzer für die WebApi, z. B. <code>quickscan</code>, mit Leserechten auf Artikel und Geräte.</td></tr>
-    <tr><td>Optional</td><td>ausgedruckter Barcode <code>QUICKSCAN-LEEREN</code> (Code 128) zum Leeren der Liste am Arbeitsplatz.</td></tr>
+    <tr><td>Optional</td><td>Drucker für die Benutzer-Ausweise und den Barcode <code>QUICKSCAN-LEEREN</code> zum Leeren der Liste (beides druckt der Admin-Bereich).</td></tr>
   </table>
 
   <h3>easyjob vorbereiten</h3>
@@ -257,6 +258,9 @@ sudo bash install.sh</code></pre>
     <tr><td>Barcode ist in easyjob unbekannt</td><td><span class="sw" style="background:#a32020"></span>kommt rot als <b>UNBEKANNT</b> auf die Liste. Noch einmal scannen nimmt ihn wieder runter</td><td>zwei tiefe Töne</td></tr>
     <tr><td>Barcode <code>QUICKSCAN-LEEREN</code> scannen</td><td><span class="sw" style="background:#2d5aa8"></span>Liste wird ins Archiv kopiert und geleert</td><td>drei Töne, steigend</td></tr>
     <tr><td>Gleicher Code zweimal innerhalb von 2 Sekunden</td><td>gilt als versehentliche Doppel-Lesung und wird ignoriert</td><td>–</td></tr>
+    <tr><td>Benutzer-Ausweis scannen</td><td><span class="sw" style="background:#2e7d50"></span><b>Angemeldet</b>: Name oben rechts mit Restzeit</td><td>zwei Töne, steigend</td></tr>
+    <tr><td>Eigenen Ausweis erneut scannen oder „Abmelden“ antippen</td><td><span class="sw" style="background:#3a424e"></span><b>Abgemeldet</b></td><td>zwei Töne, fallend</td></tr>
+    <tr><td>Artikel scannen, ohne angemeldet zu sein</td><td><span class="sw" style="background:#a32020"></span><b>Nicht angemeldet</b>: nichts wird gebucht (nur wenn die Anmeldung Pflicht ist)</td><td>drei tiefe Töne</td></tr>
   </table>
   <p>Wer einen Artikel sofort wieder herausnehmen will, wartet nach dem ersten Scan kurz (Einstellung <code>DEBOUNCE_SECONDS</code>).</p>
 
@@ -266,7 +270,7 @@ sudo bash install.sh</code></pre>
   </figure>
 
   <h3>Hinweise hinter dem Artikelnamen</h3>
-  <table>
+  <table style="break-inside:avoid">
     <tr><th class="c1">Hinweis</th><th>Bedeutung</th></tr>
     <tr><td><i>(kein Hinweis)</i></td><td>Name kommt aktuell aus easyjob.</td></tr>
     <tr><td>„lädt …“</td><td>Name wird gerade bei easyjob abgefragt.</td></tr>
@@ -285,7 +289,18 @@ sudo bash install.sh</code></pre>
   </p>
   <p>Steht dort „Quickscan-Dienst offline“, ist nicht easyjob, sondern der Dienst auf dem Pi selbst nicht erreichbar (z. B. kurz während eines Updates).</p>
   <p>Die Fußzeile zeigt die <b>aktuellen IP-Adressen</b> des Pi, die Adresse des <b>Admin-Bereichs</b>, den Pfad der <b>Freigabe</b> und den <b>Gerätenamen</b>. So findet man den Pi im Netzwerk, ohne nachzusehen.</p>
-  <p>Passen nicht alle Einträge auf den Bildschirm, zeigt die letzte Zeile „… und N weitere“. Die vollständige Liste steht immer in der CSV-Datei.</p>
+  <p>Links in jeder Zeile stehen <b>Wochentag, Datum und Uhrzeit</b> des Scans (z. B. „Do 10.12. 08:14“), damit man sieht, seit wann ein Artikel draußen ist. Passen nicht alle Einträge auf den Bildschirm, lässt sich die Liste mit dem Finger nach oben und unten <b>scrollen</b> (oder mit dem Mausrad). Bei jedem neuen Scan und nach einer Minute ohne Berührung springt sie wieder nach oben zu den neuesten Einträgen.</p>
+
+  <h3>Benutzer-Anmeldung</h3>
+  <p>Sobald im Admin-Bereich Benutzer angelegt sind (Kapitel 5), meldet man sich vor dem Scannen mit seinem <b>Benutzer-Ausweis</b> an: Ausweis scannen, danach die Artikel. Oben rechts stehen dann der Name und die Zeit bis zur automatischen Abmeldung („noch 1:45“). Jeder Scan setzt diese Zeit neu. Nach der eingestellten Zeit ohne Scan (Standard 2 Minuten) ist man abgemeldet und muss den Ausweis erneut scannen. Ein anderer Ausweis wechselt direkt den Benutzer. Abmelden: eigenen Ausweis erneut scannen oder „Abmelden“ antippen.</p>
+  <figure>
+    <img src="anzeige-anmelden.png" style="width:80%" alt="Nicht angemeldet">
+    <figcaption>Abbildung 4: Niemand angemeldet. Das gelbe Banner fordert zum Scannen des Ausweises auf; Artikel-Scans werden bis dahin abgelehnt.</figcaption>
+  </figure>
+  <p>Ist im Admin-Bereich „Anmeldung erforderlich“ ausgeschaltet, ist die Anmeldung freiwillig: Ohne Anmeldung bleibt die Spalte „Benutzer“ leer.</p>
+
+  <h3>Display-Standby</h3>
+  <p>Nach 10 Minuten ohne Scan oder Berührung wird der Bildschirm schwarz (im Admin-Bereich einstellbar, 0 = nie). Ein Scan, eine Berührung, ein Mausklick oder eine Mausbewegung schaltet ihn wieder ein. Die erste Berührung weckt nur auf und löst sonst nichts aus, öffnet also keinen QR-Code. Technisch wird das Bild schwarz geschaltet; die Hintergrundbeleuchtung des Monitors bleibt an.</p>
 
   <h3>Touchscreen oder Maus: QR-Code eines Artikels anzeigen</h3>
   <p>Tippt oder klickt man in der Liste auf einen Artikel, wird seine Zeile etwas höher und hervorgehoben, und rechts im Feld „Barcode“ erscheint sein QR-Code, etwa 5 × 5 cm groß. So lässt er sich z. B. mit einem Handscanner oder Handy abscannen, ohne das Etikett suchen zu müssen. Er verschwindet durch erneutes Antippen der Zeile, nach 30 Sekunden oder beim nächsten Scan. Die Größe lässt sich im Admin-Bereich einstellen (Kapitel 5).</p>
@@ -293,10 +308,10 @@ sudo bash install.sh</code></pre>
     <img src="anzeige-qr.png" style="width:56%" alt="QR-Code">
     <figcaption>Abbildung 3: Nach dem Antippen eines Artikels erscheint der QR-Code rechts im Feld „Barcode“. Er enthält genau den Barcode (hier <code>BT@si658</code>).</figcaption>
   </figure>
-  <p>Der QR-Code wird auf dem Pi selbst erzeugt, es wird kein Internet und keine Zusatzsoftware gebraucht. Zoomen mit zwei Fingern, seitliches Wischen und das Kontextmenü bei langem Drücken sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt die Diagnose unter „Scanner / Eingabegeräte“.</p>
+  <p>Der QR-Code wird auf dem Pi selbst erzeugt, es wird kein Internet und keine Zusatzsoftware gebraucht. Zoomen mit zwei Fingern, seitliches Wischen und das Kontextmenü bei langem Drücken sind im Vollbild abgeschaltet; nur das Scrollen der Liste ist erlaubt. Ob der Touchscreen erkannt wird, zeigt die Diagnose unter „Scanner / Eingabegeräte“.</p>
 
   <h3>Liste leeren</h3>
-  <p>Den Barcode <code>QUICKSCAN-LEEREN</code> scannen oder im Admin-Bereich auf „Liste leeren“ klicken. Vorher wird die Liste als <code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code> auf der Freigabe gesichert. Den Barcode einfach als Code 128 mit dem Inhalt <code>QUICKSCAN-LEEREN</code> ausdrucken (z. B. mit einem Online-Barcode-Generator) und am Arbeitsplatz aufhängen.</p>
+  <p>Den Barcode <code>QUICKSCAN-LEEREN</code> scannen oder im Admin-Bereich auf „Liste leeren“ klicken. Vorher wird die Liste als <code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code> auf der Freigabe gesichert. Den Barcode druckt man im Admin-Bereich unter „Liste“ mit „Barcode ‚Liste leeren‘ drucken“ und hängt ihn am Arbeitsplatz auf.</p>
 </section>
 
 <!-- ======================= 5 Admin ======================= -->
@@ -307,7 +322,7 @@ sudo bash install.sh</code></pre>
   <h3>easyjob-Verbindung</h3>
   <figure>
     <img src="admin-easyjob.png" style="width:68%" alt="Admin easyjob">
-    <figcaption>Abbildung 4: easyjob-Zugang, Verbindungstest, Überschrift, Mauszeiger und QR-Größe der Anzeige.</figcaption>
+    <figcaption>Abbildung 5: easyjob-Zugang, Verbindungstest und Einstellungen der Anzeige.</figcaption>
   </figure>
   <ul>
     <li><b>WebApi-Adresse</b>, <b>Benutzer</b>, <b>Passwort</b>: Änderungen gelten sofort, ohne Neustart. Danach werden alle Einträge der Liste neu nachgeschlagen.</li>
@@ -317,22 +332,48 @@ sudo bash install.sh</code></pre>
     <li><b>Überschrift</b>: Titel oben auf dem Bildschirm.</li>
     <li><b>Mauszeiger auf dem Bildschirm zeigen</b>: Standard an, damit man Artikel auch per Maus anklicken kann. Aus = reiner Touch- oder Scanner-Betrieb ohne störenden Zeiger. Wirkt sofort.</li>
     <li><b>Größe des QR-Codes</b>: Kantenlänge in cm (Standard 5, erlaubt 2 bis 20). Je nach Bildschirm weicht die echte Größe etwas ab, weil der Browser die Pixeldichte nicht kennt: einmal am Bildschirm mit dem Lineal nachmessen und den Wert anpassen. Wirkt sofort.</li>
+    <li><b>Bildschirm schwarz schalten nach … Minuten</b>: Display-Standby, Standard 10, 0 = nie. Wirkt sofort.</li>
   </ul>
+
+  <h3>Benutzer und Ausweise</h3>
+  <figure>
+    <img src="admin-benutzer.png" style="width:62%" alt="Admin Benutzer">
+    <figcaption>Abbildung 6: Benutzer anlegen, Ausweise drucken, Anmeldepflicht und automatische Abmeldung.</figcaption>
+  </figure>
+  <ul>
+    <li><b>Anmeldung erforderlich</b> (Standard an): Ohne angemeldeten Benutzer werden Artikel-Scans abgelehnt. Das gilt erst, wenn mindestens ein Benutzer angelegt ist; ohne Benutzer funktioniert Quickscan wie bisher.</li>
+    <li><b>Automatisch abmelden nach … Minuten ohne Scan</b> (Standard 2): Jeder Scan setzt die Zeit neu.</li>
+    <li><b>Löschen</b>: Der Ausweis funktioniert danach nicht mehr. Bisherige Einträge behalten den Namen.</li>
+  </ul>
+  <div class="box info">
+    <b class="t">So erzeugt und druckt man Benutzer-Ausweise</b>
+    <ol>
+      <li>Im Abschnitt „Benutzer“ den Namen eintragen und <b>Benutzer anlegen</b> klicken. Das Feld „Barcode“ leer lassen: Der Pi erzeugt einen eindeutigen Code wie <code>QSU-7KMP3R</code>. Hat jemand schon einen Mitarbeiterausweis mit Barcode, dessen Code eintragen, dann funktioniert dieser Ausweis direkt.</li>
+      <li><b>Ausweis drucken</b> (ein Benutzer) oder <b>Alle Ausweise drucken</b> öffnet eine Druckseite mit Karten im Scheckkartenformat, 10 pro A4-Seite. Jede Karte trägt Name, Strichcode (Code 128) und QR-Code mit demselben Inhalt.</li>
+      <li>Auf „Drucken“ klicken und im Druckdialog „Tatsächliche Größe“ bzw. 100 % wählen, damit die Striche nicht verkleinert werden. An der gestrichelten Linie ausschneiden, am besten laminieren.</li>
+      <li>Einmal testen: Ausweis scannen. Auf dem Bildschirm erscheint „Angemeldet: Name“, im Admin-Bereich unter „Letzte Eingaben“ steht „Benutzer angemeldet“.</li>
+    </ol>
+    <p>Den Strichcode liest jeder Scanner, den QR-Code nur 2D-Scanner (Imager). Die erzeugten Codes enthalten weder Y/Z noch 0/O/1/I, damit sie bei jedem Tastaturlayout gleich ankommen und gut lesbar sind.</p>
+  </div>
+  <figure>
+    <img src="ausweise.png" style="width:72%" alt="Ausweise">
+    <figcaption>Abbildung 7: Druckseite mit zwei Ausweisen (Bildschirmansicht).</figcaption>
+  </figure>
 
   <h3>Scanner</h3>
   <figure>
     <img src="admin-scanner.png" style="width:68%" alt="Admin Scanner">
-    <figcaption>Abbildung 5: Scanner-Einstellungen mit erkannten Geräten und den letzten Eingaben. Die Liste aktualisiert sich alle 2 Sekunden.</figcaption>
+    <figcaption>Abbildung 8: Scanner-Einstellungen mit erkannten Geräten und den letzten Eingaben. Die Liste aktualisiert sich alle 2 Sekunden.</figcaption>
   </figure>
   <ul>
     <li><b>Eingabe</b>: „Direkt vom USB-Scanner lesen“ (empfohlen, Standard) oder „Über das Browserfenster“.</li>
     <li><b>Tastaturlayout</b>: Deutsch oder US, passend zur Einstellung des Scanners.</li>
-    <li><b>Erkannte Eingabegeräte</b> und <b>Letzte Eingaben</b> zeigen live, was ankommt: Zeit, Code, Gerät, Tippgeschwindigkeit in ms pro Zeichen und ob der Code auf die Liste gebucht wurde. Das ist das wichtigste Werkzeug bei Scanner-Problemen.</li>
+    <li><b>Erkannte Eingabegeräte</b> und <b>Letzte Eingaben</b> zeigen live, was ankommt: Zeit, Code, Gerät, Tippgeschwindigkeit in ms pro Zeichen und was mit dem Code passiert ist (rein, raus, Benutzer angemeldet, abgelehnt …). Das ist das wichtigste Werkzeug bei Scanner-Problemen.</li>
   </ul>
 
   <h3>Liste und Admin-Passwort</h3>
   <ul>
-    <li><b>Liste als CSV herunterladen</b> oder <b>Liste leeren</b> (wird vorher archiviert, ein Klick genügt).</li>
+    <li><b>Liste als CSV herunterladen</b> oder <b>Liste leeren</b> (wird vorher archiviert, ein Klick genügt). <b>Barcode „Liste leeren“ drucken</b> erzeugt eine Karte mit dem Barcode <code>QUICKSCAN-LEEREN</code>.</li>
     <li><b>Admin-Passwort ändern</b>: altes und neues Passwort (mindestens 6 Zeichen) eingeben. Das neue Passwort wird nur als sicherer Hash gespeichert.</li>
   </ul>
 
@@ -350,16 +391,16 @@ sudo bash install.sh</code></pre>
   <table>
     <tr><th class="c1">Datei</th><th>Inhalt</th></tr>
     <tr><td><code>quickscan_liste.csv</code></td><td><b>aktuelle Liste</b>, wird nach jeder Änderung neu geschrieben</td></tr>
-    <tr><td><code>protokoll.csv</code></td><td>jede Aktion mit Zeitpunkt: <code>rein</code>, <code>raus</code>, <code>liste geleert</code>, <code>korrigiert</code> (automatische Layout-Korrektur). Wird fortgeschrieben.</td></tr>
+    <tr><td><code>protokoll.csv</code></td><td>jede Aktion mit Zeitpunkt und Benutzer: <code>rein</code>, <code>raus</code>, <code>liste geleert</code>, <code>korrigiert</code> (automatische Layout-Korrektur), <code>angemeldet</code>, <code>abgemeldet</code>, <code>abgelehnt (nicht angemeldet)</code>. Wird fortgeschrieben.</td></tr>
     <tr><td><code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code></td><td>Stand der Liste bei jedem Leeren</td></tr>
   </table>
 
   <h3>Aufbau der CSV-Dateien</h3>
   <p>Trennzeichen Semikolon, Zeichensatz UTF-8 mit BOM. Excel öffnet die Dateien per Doppelklick direkt richtig, auch mit Umlauten.</p>
-<pre><code>Barcode;Artikel;Gescannt_am;Status
-BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob
-4001;Shure SM58 Mikrofon;2026-12-09 08:14:00;easyjob
-9999;;2026-12-09 08:08:00;UNBEKANNT</code></pre>
+<pre><code>Barcode;Artikel;Gescannt_am;Status;Benutzer
+BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob;Max Mustermann
+4001;Shure SM58 Mikrofon;2026-12-10 08:14:00;easyjob;Erika Musterfrau
+9999;;2026-12-10 08:08:00;UNBEKANNT;Max Mustermann</code></pre>
   <table>
     <tr><th class="c1">Spalte „Status“</th><th>Bedeutung</th></tr>
     <tr><td><code>easyjob</code></td><td>Name aus easyjob</td></tr>
@@ -368,7 +409,7 @@ BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob
     <tr><td><code>UNBEKANNT</code></td><td>easyjob kennt den Barcode nicht</td></tr>
     <tr><td><code>wird geladen</code></td><td>Name wurde in diesem Moment abgefragt</td></tr>
   </table>
-  <p><code>protokoll.csv</code> hat die Spalten <code>Zeitpunkt;Aktion;Barcode;Artikel</code>.</p>
+  <p><code>protokoll.csv</code> hat die Spalten <code>Zeitpunkt;Aktion;Barcode;Artikel;Benutzer</code>. Die Spalte „Benutzer“ ist leer, wenn niemand angemeldet war.</p>
 
   <h3>Ablauf zum Nachbuchen</h3>
   <ol>
@@ -471,6 +512,9 @@ BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob
     <tr><td><code>TITLE</code></td><td><code>Schnell-Entnahme Lager</code></td><td>Überschrift auf dem Bildschirm</td></tr>
     <tr><td><code>SHOW_CURSOR</code></td><td><code>1</code></td><td>Mauszeiger auf dem Bildschirm zeigen (<code>0</code> = ausblenden)</td></tr>
     <tr><td><code>QR_SIZE_CM</code></td><td><code>5</code></td><td>Kantenlänge des QR-Codes beim Antippen eines Artikels in cm (2 bis 20)</td></tr>
+    <tr><td><code>DISPLAY_STANDBY_MIN</code></td><td><code>10</code></td><td>Bildschirm schwarz nach so vielen Minuten ohne Scan oder Berührung (<code>0</code> = nie)</td></tr>
+    <tr><td><code>REQUIRE_USER</code></td><td><code>1</code></td><td>Anmeldung per Benutzer-Ausweis Pflicht, sobald Benutzer angelegt sind (<code>0</code> = freiwillig)</td></tr>
+    <tr><td><code>USER_TIMEOUT_MIN</code></td><td><code>2</code></td><td>automatische Abmeldung nach so vielen Minuten ohne Scan</td></tr>
     <tr><td><code>SCANNER_MODE</code></td><td><code>evdev</code></td><td><code>evdev</code> = Scanner direkt lesen, <code>browser</code> = Tastatur im Browser</td></tr>
     <tr><td><code>SCANNER_LAYOUT</code></td><td><code>de</code></td><td>Layout des Scanners: <code>de</code> oder <code>us</code> (wird bei Bedarf automatisch umgestellt)</td></tr>
     <tr><td colspan="3" style="background:#e4e8ee"><b>Zugang und Netzwerk</b></td></tr>
@@ -527,6 +571,8 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>Kein Vollbild (Desktop)</td><td>Fehlt das Kiosk-Log, wurde der Autostart nie ausgeführt. Desktop-Autologin prüfen: <code>sudo raspi-config</code> → System Options → Boot / Auto Login.</td></tr>
     <tr><td>Schwarzer Bildschirm mit Mauszeiger</td><td>Kiosk-Log prüfen. Stürzt Chromium sofort ab, schaltet das Skript nach zwei Versuchen auf Software-Rendering. Dauerhaft: <code>touch ~/.config/quickscan-kiosk-nogpu</code> und Kiosk neu starten.</td></tr>
     <tr><td>Übersetzungsleiste „German / English“ oben rechts</td><td>Mit dem aktuellen Stand nicht mehr möglich. Falls sie erscheint: <code>git pull &amp;&amp; sudo bash install.sh</code> (Update einspielen, Anzeige startet neu). Prüfen: <code>cat /etc/chromium/policies/managed/quickscan.json</code> muss <code>"TranslateEnabled": false</code> zeigen.</td></tr>
+    <tr><td>Bildschirm schwarz</td><td>Das ist meist der Display-Standby: scannen oder den Bildschirm berühren. Zeit im Admin-Bereich ändern (0 = nie).</td></tr>
+    <tr><td>„Nicht angemeldet“, Artikel werden abgelehnt</td><td>Zuerst den Benutzer-Ausweis scannen. Wird der Ausweis nicht erkannt: Admin-Bereich → „Letzte Eingaben“ zeigt, was ankommt. Ohne Anmeldepflicht arbeiten: Häkchen „Anmeldung erforderlich“ entfernen.</td></tr>
     <tr><td>Konsole am Pi nötig</td><td><code>Strg+Alt+F2</code> wechselt zu einer Text-Konsole, <code>Strg+Alt+F1</code> zurück zur Liste. SSH geht immer.</td></tr>
     <tr><td>Kiosk kurz beenden</td><td>Lite: <code>sudo systemctl stop quickscan-kiosk</code>. Desktop: <code>pkill -f quickscan-kiosk; pkill chromium</code>.</td></tr>
   </table>
@@ -637,14 +683,16 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td><code>app/store.py</code></td><td>SQLite-Datenbank und CSV-Dateien</td></tr>
     <tr><td><code>app/settings.py</code></td><td>Einstellungen aus dem Admin-Bereich, Admin-Passwort (PBKDF2-Hash)</td></tr>
     <tr><td><code>app/scanner_evdev.py</code></td><td>Scanner direkt lesen, Tastaturlayouts, Layout-Umrechnung</td></tr>
-    <tr><td><code>app/qr.py</code></td><td>QR-Code-Erzeugung für das Antippen am Touchscreen (nur Standardbibliothek)</td></tr>
+    <tr><td><code>app/qr.py</code></td><td>QR-Code-Erzeugung für das Antippen am Touchscreen und die Ausweise (nur Standardbibliothek)</td></tr>
+    <tr><td><code>app/code128.py</code></td><td>Strichcode-Erzeugung (Code 128) für die Ausweise</td></tr>
+    <tr><td><code>app/badges.py</code></td><td>Druckseite für Benutzer-Ausweise und den Barcode „Liste leeren“</td></tr>
     <tr><td><code>app/static/</code></td><td>Anzeige (<code>index.html</code>, <code>app.js</code>, <code>style.css</code>) und Admin-Bereich (<code>admin.*</code>)</td></tr>
     <tr><td><code>install.sh</code></td><td>Installation und Update</td></tr>
     <tr><td><code>config.example.env</code></td><td>Vorlage für <code>/etc/quickscan/config.env</code> mit Beschreibung aller Optionen</td></tr>
     <tr><td><code>systemd/</code></td><td>Dienste <code>quickscan.service</code>, <code>quickscan-kiosk.service</code> und PAM-Datei</td></tr>
     <tr><td><code>kiosk/quickscan-kiosk.sh</code></td><td>startet Chromium im Vollbild mit Neustart-Schleife und Log</td></tr>
     <tr><td><code>tools/</code></td><td><code>diagnose.sh</code>, <code>easyjob_lookup.py</code>, <code>scantest.py</code>, <code>mock_easyjob.py</code> (Test-easyjob)</td></tr>
-    <tr><td><code>tests/</code></td><td>automatische Tests (26 Testfälle, QR-Codes gegen eine unabhängige Implementierung geprüft)</td></tr>
+    <tr><td><code>tests/</code></td><td>automatische Tests (37 Testfälle, QR-Codes und Strichcodes gegen unabhängige Implementierungen geprüft)</td></tr>
     <tr><td><code>README.md</code>, <code>ENTWICKLER.md</code></td><td>Kurzanleitung und Entwickler-Handbuch</td></tr>
   </table>
 
@@ -665,13 +713,14 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>GET</td><td><code>/api/state</code></td><td>Liste, LED-Status, IPs, letztes Ereignis</td></tr>
     <tr><td>GET</td><td><code>/quickscan_liste.csv</code></td><td>aktuelle Liste als CSV</td></tr>
     <tr><td>GET</td><td><code>/api/qr.svg?code=…</code></td><td>QR-Code eines Barcodes als SVG (Touchscreen)</td></tr>
-    <tr><td>POST</td><td><code>/api/scan</code>, <code>/api/clear</code></td><td>scannen bzw. leeren, nur vom Pi selbst</td></tr>
-    <tr><td>GET/POST</td><td><code>/api/admin/…</code></td><td><code>session</code>, <code>login</code>, <code>logout</code>, <code>settings</code>, <code>test</code>, <code>scanner</code>, <code>password</code>, <code>clear</code>. Alles außer Login braucht eine Anmeldung (Cookie, 8 h).</td></tr>
+    <tr><td>POST</td><td><code>/api/scan</code>, <code>/api/clear</code>, <code>/api/user/logout</code></td><td>scannen, leeren bzw. Benutzer abmelden, nur vom Pi selbst</td></tr>
+    <tr><td>GET/POST</td><td><code>/api/admin/…</code></td><td><code>session</code>, <code>login</code>, <code>logout</code>, <code>settings</code>, <code>test</code>, <code>scanner</code>, <code>password</code>, <code>clear</code>, <code>users</code>, <code>users/delete</code>. Alles außer Login braucht eine Anmeldung (Cookie, 8 h).</td></tr>
+    <tr><td>GET</td><td><code>/admin/ausweise</code></td><td>Druckseite für Ausweise (<code>?ids=…</code>, <code>?clear=1</code>), nur mit Anmeldung</td></tr>
   </table>
   <p class="small">Alle POST-Anfragen müssen JSON senden (Schutz gegen Anfragen von fremden Webseiten).</p>
 
   <h3>Datenbank</h3>
-  <p><code>/var/lib/quickscan/quickscan.db</code> (SQLite) mit den Tabellen <code>items</code> (aktuelle Liste: Barcode, Name, Status, Zeitpunkt), <code>cache</code> (Artikelnamen), <code>log</code> (jede Aktion) und <code>meta</code> (interne Versionen). Statuswerte eines Eintrags: <code>pending</code>, <code>ok</code>, <code>cached</code>, <code>offline</code>, <code>unknown</code>.</p>
+  <p><code>/var/lib/quickscan/quickscan.db</code> (SQLite) mit den Tabellen <code>items</code> (aktuelle Liste: Barcode, Name, Status, Zeitpunkt, Benutzer), <code>cache</code> (Artikelnamen), <code>log</code> (jede Aktion mit Benutzer), <code>users</code> (Benutzer mit Ausweis-Barcode) und <code>meta</code> (interne Versionen). Der angemeldete Benutzer steht nur im Speicher; nach einem Neustart des Dienstes ist niemand angemeldet. Statuswerte eines Eintrags: <code>pending</code>, <code>ok</code>, <code>cached</code>, <code>offline</code>, <code>unknown</code>.</p>
 </section>
 
 <!-- ======================= 12 Erweitern ======================= -->
@@ -684,15 +733,17 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>Neue Einstellung im Admin-Bereich</td><td><code>settings.py</code> (<code>EDITABLE</code>) → <code>quickscan.py</code> (<code>Config.env_settings</code>, <code>admin_save()</code>, <code>admin_settings()</code>) → <code>admin.html</code> (Feld) → <code>admin.js</code> (<code>formValues()</code>, <code>loadSettings()</code>) → <code>config.example.env</code> → Test</td></tr>
     <tr><td>Neue Option nur in config.env</td><td><code>Config.__init__</code> in <code>quickscan.py</code> und <code>config.example.env</code>. Der Installer ergänzt neue Optionen bei bestehenden Installationen automatisch.</td></tr>
     <tr><td>Neuer HTTP-Endpunkt</td><td><code>make_handler()</code> in <code>quickscan.py</code>. Endpunkte unter <code>/api/admin/</code> bekommen die Anmeldeprüfung automatisch.</td></tr>
-    <tr><td>Neue CSV-Spalte</td><td><code>CSV_HEADER</code> und <code>_csv_text()</code> in <code>store.py</code>. Neue Datenbankspalten per <code>ALTER TABLE</code> für bestehende Datenbanken.</td></tr>
+    <tr><td>Neue CSV-Spalte</td><td><code>CSV_HEADER</code> und <code>_csv_text()</code> in <code>store.py</code>, neue Spalten hinten anhängen. Neue Datenbankspalten in <code>_migrate_columns()</code> per <code>ALTER TABLE</code> für bestehende Datenbanken.</td></tr>
     <tr><td>Neues Tastaturlayout</td><td><code>_LAYOUTS</code> in <code>scanner_evdev.py</code>, Auswahl in <code>admin.html</code> und <code>admin_save()</code>, Test in <code>tests/test_scanner_decoder.py</code></td></tr>
     <tr><td>Anderes easyjob-Antwortformat</td><td>Antwort mit <code>easyjob_lookup.py</code> ansehen, in <code>mock_easyjob.py</code> nachbilden, Test schreiben, dann <code>_name_from_search()</code> in <code>easyjob.py</code> erweitern. Nur GET-Aufrufe verwenden.</td></tr>
     <tr><td>QR-Code in der Zeile (Touchscreen)</td><td><code>openQr()</code>, <code>closeQr()</code> und <code>QR_SECONDS</code> in <code>app.js</code>, Aussehen in <code>style.css</code> (<code>.rowqr</code>, <code>tr.open</code>, <code>--qr-size</code>), Größe über die Einstellung <code>qr_size_cm</code>, QR-Erzeugung in <code>app/qr.py</code></td></tr>
+    <tr><td>Benutzer-Anmeldung</td><td><code>scan()</code>, <code>_find_user()</code>, <code>_user_scan()</code>, <code>_expire_user()</code> in <code>quickscan.py</code>; Benutzer in <code>store.py</code> (Tabelle <code>users</code>); Ausweise in <code>badges.py</code>; Anzeige in <code>renderUser()</code>/<code>setIdleBanner()</code> in <code>app.js</code></td></tr>
+    <tr><td>Scrollen, Display-Standby</td><td><code>tickIdle()</code>, <code>wake()</code>, <code>enterStandby()</code> in <code>app.js</code>; <code>main</code> und <code>#standby</code> in <code>style.css</code>; Zeit über <code>standby_min</code></td></tr>
     <tr><td>Aussehen, Texte, Töne</td><td><code>style.css</code> (Größen in vh/vw) und <code>app.js</code> (<code>TAGS</code>, <code>showBanner()</code>, <code>beep()</code>). Kein Build nötig.</td></tr>
   </table>
 
   <h3>Testen ohne Pi und ohne easyjob</h3>
-<pre><code>python3 -m unittest discover -s tests       # alle automatischen Tests (ca. 20 s)
+<pre><code>python3 -m unittest discover -s tests       # alle automatischen Tests (ca. 30 s)
 
 python3 tools/mock_easyjob.py 8008 &amp;          # Test-easyjob
 EASYJOB_URL=http://127.0.0.1:8008 EASYJOB_USER=test EASYJOB_PASSWORD=test \

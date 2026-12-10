@@ -7,18 +7,27 @@
  *   1. Liste anzeigen: fragt alle 700 ms GET /api/state ab und zeichnet die
  *      Tabelle neu, wenn sich etwas geändert hat (render()).
  *   2. Rückmeldung geben: großes Banner + Piepton bei REIN / RAUS /
- *      UNBEKANNT / GELEERT (handleEvent()).
+ *      UNBEKANNT / GELEERT / AN- und ABGEMELDET / NICHT ANGEMELDET (handleEvent()).
  *   3. Fußzeile: IP-Adressen, Admin-Adresse, Freigabe-Pfad (renderFooter()).
  *   4. Touchscreen oder Maus: Antippen/Anklicken eines Artikels zeigt dessen
  *      Barcode als QR-Code rechts im Feld "Barcode" derselben Zeile (openQr();
  *      Bild kommt als SVG von GET /api/qr.svg?code=…, Größe aus dem Admin-Bereich).
- *   5. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
+ *      Ist die Liste länger als der Bildschirm, lässt sie sich per Wischen
+ *      scrollen (CSS touch-action: pan-y auf <main>); nach 60 s ohne
+ *      Berührung und bei jedem neuen Scan springt sie wieder nach oben.
+ *   5. Benutzer: Kopfzeile zeigt, wer angemeldet ist und wann er automatisch
+ *      abgemeldet wird (renderUser()); "Abmelden" antippen meldet sofort ab.
+ *      Die Anmeldung selbst (Ausweis scannen) macht der Server.
+ *   6. Display-Standby: nach DISPLAY_STANDBY_MIN ohne Scan/Berührung wird der
+ *      Bildschirm schwarz (#standby). Ein Scan oder eine Berührung weckt ihn;
+ *      die weckende Berührung löst sonst nichts aus (kein QR-Code).
+ *   7. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
  *      ganzen Seite einsammeln und an POST /api/scan schicken.
  *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
  *      meldet /api/state browser_scanner=false und diese Datei ignoriert
  *      Tastendrücke komplett (sonst würde doppelt gebucht).
  *
- * Wichtig: Die Logik "1× rein, 2× raus" steckt NICHT hier, sondern im
+ * Wichtig: Die Logik "1× rein, 2× raus" (und die Benutzer-Anmeldung) steckt NICHT hier, sondern im
  * Server (Quickscan.scan() in app/quickscan.py). Die Seite zeigt nur an.
  *
  * Kein Framework, kein Build-Schritt: Datei ändern, Seite neu laden, fertig.
@@ -159,6 +168,11 @@ function render(state) {
   if (state.scan_end_timeout_ms !== undefined) endTimeoutMs = state.scan_end_timeout_ms;
   if (state.scan_max_gap_ms !== undefined) maxGapMs = state.scan_max_gap_ms;
 
+  // Benutzer-Funktion: Spalte "Benutzer" und Anmeldefeld nur, wenn in Gebrauch
+  $("tbl").classList.toggle("with-user", !!state.users_active);
+  renderUser(state);
+  if (bannerIdle) setIdleBanner();
+
   // Tabelle: neueste Scans oben (Sortierung macht der Server)
   const tbody = $("list");
   const fresh = new Set(state.items.map((i) => i.barcode));
@@ -172,14 +186,66 @@ function render(state) {
     const qrImg = open ? `<img class="rowqr" src="${qrUrl}" alt="QR-Code">` : "";
     // data-code: Barcode für das Antippen (openQr)
     return `<tr class="${isNew ? "new " : ""}${open ? "open " : ""}${it.status}" data-code="${esc(it.barcode)}">
-      <td class="time">${esc(it.scanned_at.slice(11, 16))}</td>
+      <td class="time">${fmtWhen(it.scanned_at)}</td>
       <td class="name">${esc(name)}${tag}</td>
+      <td class="user">${esc(it.user)}</td>
       <td class="code"><div class="codecell"><span>${esc(it.barcode)}</span>${qrImg}</div></td></tr>`;
   }).join("");
   knownCodes = fresh;
   $("empty").style.display = state.items.length ? "none" : "block";
-  trimToScreen(tbody, state.items.length);
 }
+
+// Wochentage für die Datumsanzeige
+const WD = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+const two = (n) => String(n).padStart(2, "0");
+
+/** "2026-12-10 08:14:33" -> "Do 10.12. 08:14" (Datum etwas kleiner). */
+function fmtWhen(ts) {
+  const [d, t] = String(ts).split(" ");
+  const [y, m, day] = (d || "").split("-").map(Number);
+  if (!y || !t) return esc(ts);
+  const wd = WD[new Date(y, m - 1, day).getDay()];
+  return `<span class="date">${wd} ${two(day)}.${two(m)}.</span> ${esc(t.slice(0, 5))}`;
+}
+
+// ---------- Benutzer (Anzeige oben rechts) ----------
+// userDeadline: Zeitpunkt (Date.now()) der automatischen Abmeldung, aus
+// state.user.remaining_s bei jedem Abruf neu gesetzt; tickUser() zählt herunter.
+let userDeadline = 0;
+
+/** Kopfzeilen-Feld: Name + "noch m:ss" bis zur Abmeldung / "Nicht angemeldet" / ausgeblendet. */
+function renderUser(state) {
+  const el = $("user");
+  if (!state.users_active) { el.hidden = true; return; }
+  el.hidden = false;
+  if (state.user) {
+    el.className = "userbox";
+    $("userName").textContent = state.user.name;
+    userDeadline = Date.now() + state.user.remaining_s * 1000;
+    tickUser();
+  } else {
+    userDeadline = 0;
+    el.className = "userbox " + (state.require_user ? "none" : "optional");
+    $("userName").textContent = state.require_user ? "Nicht angemeldet" : "Kein Benutzer angemeldet";
+  }
+}
+
+/** Restzeit bis zur automatischen Abmeldung jede Sekunde aktualisieren. */
+function tickUser() {
+  if (!userDeadline) return;
+  const left = Math.max(0, Math.round((userDeadline - Date.now()) / 1000));
+  $("userLeft").textContent = `noch ${Math.floor(left / 60)}:${two(left % 60)}`;
+}
+
+// "Abmelden" antippen: Benutzer sofort abmelden (nur am Pi selbst erlaubt)
+$("userLogout").addEventListener("click", async () => {
+  try {
+    const r = await fetch("/api/user/logout", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (r.status === 403) showBanner("unknown", "Abmelden geht nur direkt am Pi – hier nur Anzeige");
+    poll(true);
+  } catch (_) { /* Dienst nicht erreichbar, nächster Abruf zeigt es */ }
+});
 
 /** Fußzeile: aktuelle IP-Adressen des Pi, Admin-Link, Freigabe, Hostname. */
 function renderFooter(state) {
@@ -197,46 +263,37 @@ function renderFooter(state) {
 }
 
 /**
- * Die Anzeige scrollt nicht (Kiosk). Passen nicht alle Zeilen auf den
- * Bildschirm, werden die ältesten entfernt und durch eine Zeile
- * "… und N weitere" ersetzt. Die vollständige Liste steht in der CSV.
- * Die aufgeklappte Zeile mit QR-Code bleibt dabei immer stehen.
+ * Großes Banner unter der Kopfzeile setzen; nach 4 s zurück in den Ruhezustand.
+ * cls: added | removed | unknown | cleared | login | logout  (Farben in style.css)
  */
-function trimToScreen(tbody, total) {
-  const main = document.querySelector("main");
-  let hidden = 0;
-  const lastRemovable = () => {   // unterste Zeile, die nicht aufgeklappt ist
-    for (let i = tbody.rows.length - 1; i >= 0; i--) {
-      if (!tbody.rows[i].classList.contains("open")) return i;
-    }
-    return -1;
-  };
-  while (tbody.rows.length > 1 && main.scrollHeight > main.clientHeight) {
-    const i = lastRemovable();
-    if (i < 0) break;
-    tbody.deleteRow(i); hidden++;
-  }
-  if (hidden) {
-    const i = lastRemovable();   // Platz für die Zeile "… und N weitere"
-    if (i >= 0) { tbody.deleteRow(i); hidden++; }
-    const tr = tbody.insertRow(); tr.id = "more";
-    tr.innerHTML = `<td colspan="3">… und ${hidden} weitere (vollständig in der Datei auf der Freigabe)</td>`;
-  }
-}
-
-/**
- * Großes Banner unter der Kopfzeile setzen; nach 4 s zurück auf "Bereit".
- * cls: added | removed | unknown | cleared  (Farben in style.css)
- */
+let bannerIdle = true;   // true = Banner zeigt den Ruhetext (setIdleBanner)
 function showBanner(cls, text) {
   const b = $("banner");
   b.className = "banner " + cls;
   b.textContent = text;
+  bannerIdle = false;
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => {
-    b.className = "banner idle";
-    b.textContent = "Bereit – Artikel scannen (1× scannen = rein, 2× scannen = raus)";
-  }, 4000);
+  bannerTimer = setTimeout(() => { bannerIdle = true; setIdleBanner(); }, 4000);
+}
+
+/**
+ * Ruhetext des Banners, abhängig von der Benutzer-Anmeldung:
+ * keine Benutzer angelegt -> "Bereit …"; Anmeldung Pflicht und niemand
+ * angemeldet -> gelb "Bitte zuerst Benutzer-Ausweis scannen".
+ */
+function setIdleBanner() {
+  const st = lastState || {};
+  let cls = "idle", text = "Bereit – Artikel scannen (1× scannen = rein, 2× scannen = raus)";
+  if (st.users_active && st.user) {
+    text = `${st.user.name}: Artikel scannen (1× = rein, 2× = raus) · Ausweis erneut scannen = abmelden`;
+  } else if (st.users_active && st.require_user) {
+    cls = "need"; text = "Bitte zuerst Benutzer-Ausweis scannen, dann die Artikel";
+  } else if (st.users_active) {
+    text = "Bereit – Artikel scannen (vorher optional Benutzer-Ausweis scannen)";
+  }
+  const b = $("banner");
+  if (b.textContent !== text) b.textContent = text;
+  b.className = "banner " + cls;
 }
 
 let lastEv = null; // {id, status, name} des zuletzt angezeigten Ereignisses
@@ -254,10 +311,13 @@ function handleEvent(ev, firstLoad) {
   const prev = lastEv;
   lastEv = { id: ev.id, status: ev.status, name: ev.name };
   if (firstLoad) return;
-  const label = ev.name || ev.barcode;
+  const label = (ev.name || ev.barcode) + (ev.user ? "  ·  " + ev.user : "");
   const isNew = !prev || prev.id !== ev.id;
 
-  if (isNew) closeQr(false);   // neuer Scan: QR-Code zuklappen (render() folgt direkt)
+  if (isNew) {
+    closeQr(false);            // neuer Scan: QR-Code zuklappen (render() folgt direkt)
+    $("main").scrollTop = 0;   // und nach oben, dort steht der neue Eintrag
+  }
 
   if (ev.type === "added") {
     if (ev.status === "unknown" && (isNew || prev.status !== "unknown")) {
@@ -275,6 +335,18 @@ function handleEvent(ev, firstLoad) {
   } else if (isNew && ev.type === "cleared") {
     showBanner("cleared", "Liste geleert und archiviert" + (ev.name ? " (" + ev.name + ")" : ""));
     beep([523, 659, 784], 0.1);
+  } else if (isNew && ev.type === "login") {
+    showBanner("login", "Angemeldet: " + ev.user);
+    beep([660, 880], 0.08);
+  } else if (isNew && ev.type === "logout") {
+    showBanner("logout", "Abgemeldet: " + ev.user);
+    beep([880, 660], 0.08);
+  } else if (isNew && ev.type === "timeout") {
+    showBanner("logout", ev.user + " wurde automatisch abgemeldet");
+    beep([440], 0.12);
+  } else if (isNew && ev.type === "need_user") {
+    showBanner("unknown", "Nicht angemeldet – bitte zuerst Benutzer-Ausweis scannen (" + ev.barcode + " nicht gebucht)");
+    beep([330, 260, 200], 0.15);
   }
 }
 
@@ -306,6 +378,8 @@ async function openQr(code) {
   }
   qrTimer = setTimeout(() => closeQr(), QR_SECONDS * 1000);
   if (lastState) render(lastState);
+  const row = document.querySelector("#list tr.open");   // aufgeklappte Zeile ganz sichtbar machen
+  if (row) row.scrollIntoView({ block: "nearest" });
 }
 
 /** QR-Code zuklappen. redraw=false, wenn ohnehin gleich render() folgt. */
@@ -329,6 +403,61 @@ $("list").addEventListener("click", (e) => {
 // Langes Drücken am Touchscreen soll kein Kontextmenü öffnen
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
+// ---------- Display-Standby und Zurückscrollen ----------
+// Nach standbyMin Minuten ohne Aktivität wird #standby (schwarze Fläche über
+// allem) eingeblendet. Aktivität = Scan (state.activity ändert sich), Berührung,
+// Mausklick/-bewegung, Taste, Mausrad. Die weckende Berührung wird verschluckt,
+// damit sie nicht gleichzeitig einen QR-Code öffnet oder "Abmelden" drückt.
+let standbyMin = 10;          // aus state.standby_min (Admin-Bereich), 0 = nie
+let lastActive = Date.now();  // letzte Aktivität (ms)
+let lastActivity = null;      // letzter Scan-Zähler des Servers
+let inStandby = false;
+let swallowUntil = 0;         // Klicks bis zu diesem Zeitpunkt ignorieren (nach dem Aufwecken)
+let mouseX = -1, mouseY = -1;
+const SCROLL_BACK_S = 60;     // so lange nach der letzten Berührung zurück nach oben scrollen
+
+function wake() {
+  lastActive = Date.now();
+  if (!inStandby) return;
+  inStandby = false;
+  $("standby").hidden = true;
+  swallowUntil = Date.now() + 700;
+}
+
+function enterStandby() {
+  inStandby = true;
+  closeQr();
+  $("main").scrollTop = 0;
+  $("standby").hidden = false;
+}
+
+// Berührung/Klick: im Standby nur aufwecken (capture = vor allen anderen Listenern)
+window.addEventListener("pointerdown", (e) => {
+  if (inStandby) { e.preventDefault(); e.stopPropagation(); wake(); return; }
+  lastActive = Date.now();
+}, true);
+window.addEventListener("click", (e) => {
+  if (Date.now() < swallowUntil) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+window.addEventListener("keydown", wake, true);      // Tastatur / Scanner im Browser-Modus
+window.addEventListener("wheel", wake, { capture: true, passive: true });
+window.addEventListener("mousemove", (e) => {        // kleine Zitterbewegungen zählen nicht
+  if (Math.abs(e.screenX - mouseX) + Math.abs(e.screenY - mouseY) > 12) {
+    if (mouseX >= 0) wake();
+    mouseX = e.screenX; mouseY = e.screenY;
+  }
+}, true);
+
+/** Jede Sekunde: Standby prüfen, nach Inaktivität wieder nach oben scrollen. */
+function tickIdle() {
+  const idle = Date.now() - lastActive;
+  if (!inStandby && standbyMin > 0 && idle > standbyMin * 60000) enterStandby();
+  const main = $("main");
+  if (idle > SCROLL_BACK_S * 1000 && main.scrollTop > 0 && !openCode) {
+    main.scrollTo({ top: 0, behavior: "smooth" });
+  }
+}
+
 /**
  * Zustand vom Server holen und nur bei Änderungen neu zeichnen.
  * Der Vergleichsschlüssel enthält Listen-Version, easyjob-Status, IPs und
@@ -342,8 +471,16 @@ async function poll(force) {
     const r = await fetch("/api/state", { cache: "no-store" });
     const state = await r.json();
     const ev = state.last_event;
+    // Gescannt (auch wenn nichts gebucht wurde)? -> Display aufwecken
+    if (lastActivity !== null && state.activity !== lastActivity) wake();
+    lastActivity = state.activity;
+    if (state.standby_min !== undefined) standbyMin = state.standby_min;
     const key = state.version + "|" + state.easyjob + "|" + JSON.stringify(state.ips) + "|" +
-      (ev ? ev.id + "|" + ev.status + "|" + ev.name : "");
+      (ev ? ev.id + "|" + ev.status + "|" + ev.name : "") + "|" +
+      (state.user ? state.user.name : "") + "|" + state.require_user + "|" + state.users_active;
+    if (!force && key === lastKey && state.user) {
+      renderUser(state);         // nur Restzeit nachführen (Scan verlängert die Anmeldung)
+    }
     if (force || key !== lastKey) {
       handleEvent(ev, version < 0);
       render(state);
@@ -357,9 +494,13 @@ async function poll(force) {
   }
 }
 
-// Start: alle 700 ms abfragen, Uhr jede Sekunde aktualisieren.
+// Start: alle 700 ms abfragen; jede Sekunde Datum/Uhr, Restzeit und Standby.
 setInterval(() => poll(false), 700);
 setInterval(() => {
-  $("clock").textContent = new Date().toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const d = new Date();
+  $("clockDate").textContent = `${WD[d.getDay()]} ${two(d.getDate())}.${two(d.getMonth() + 1)}.${d.getFullYear()}`;
+  $("clockTime").textContent = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  tickUser();
+  tickIdle();
 }, 1000);
 poll(true);
