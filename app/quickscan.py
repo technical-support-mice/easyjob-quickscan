@@ -118,6 +118,7 @@ class Config:
             "easyjob_password": raw("EASYJOB_PASSWORD"),
             "easyjob_verify_tls": truthy(env("EASYJOB_VERIFY_TLS", "1")),
             "title": env("TITLE", "Schnell-Entnahme Lager"),
+            "show_cursor": truthy(env("SHOW_CURSOR", "1")),    # Mauszeiger auf der Anzeige
             "scanner_mode": env("SCANNER_MODE", "evdev"),      # evdev | browser
             "scanner_layout": env("SCANNER_LAYOUT", "de"),     # de | us
         }
@@ -375,6 +376,7 @@ class Quickscan:
         return {
             "version": self.store.version,           # ändert sich bei jeder Listenänderung
             "title": self.settings.get("title"),
+            "show_cursor": truthy(self.settings.get("show_cursor")),
             "items": items,
             "count": len(items),
             "easyjob": {True: "online", False: "offline", None: "unbekannt"}[self.ej.online]
@@ -410,6 +412,7 @@ class Quickscan:
             "easyjob_password_set": bool(s.get("easyjob_password")),
             "easyjob_verify_tls": truthy(s.get("easyjob_verify_tls")),
             "title": s.get("title") or "",
+            "show_cursor": truthy(s.get("show_cursor")),
             "scanner_mode": self.scanner_mode(),
             "scanner_layout": s.get("scanner_layout") or "de",
             "easyjob_status": self.state()["easyjob"],
@@ -440,6 +443,8 @@ class Quickscan:
             values["easyjob_verify_tls"] = truthy(data["easyjob_verify_tls"])
         if "title" in data:
             values["title"] = str(data["title"]).strip() or "Schnell-Entnahme Lager"
+        if "show_cursor" in data:
+            values["show_cursor"] = truthy(data["show_cursor"])
         if data.get("scanner_mode") in ("evdev", "browser"):
             values["scanner_mode"] = data["scanner_mode"]
         if data.get("scanner_layout") in ("de", "us"):

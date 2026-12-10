@@ -18,10 +18,7 @@ User=@KIOSK_USER@
 # eigene Login-Sitzung (PAM-Datei /etc/pam.d/quickscan-kiosk) -> XDG_RUNTIME_DIR, Seat, GPU-Zugriff
 PAMName=quickscan-kiosk
 WorkingDirectory=~
-# unsichtbarer Mauszeiger (vom Installer erzeugt)
-Environment=XCURSOR_PATH=/opt/quickscan/kiosk/icons
-Environment=XCURSOR_THEME=default
-Environment=XCURSOR_SIZE=24
+# Mauszeiger: sichtbar; ausblenden lässt er sich im Admin-Bereich (per CSS in der Seite)
 # cage: -d = keine Fensterdekoration, -s = Wechsel auf andere Konsolen (Strg+Alt+F2) erlauben
 ExecStart=/usr/bin/cage -d -s -- /opt/quickscan/kiosk/quickscan-kiosk.sh
 Restart=always

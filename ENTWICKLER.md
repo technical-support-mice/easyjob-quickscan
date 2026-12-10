@@ -60,7 +60,6 @@ Ablauf eines Scans:
 | `tools/easyjob_lookup.py` | zeigt rohe easyjob-Antworten zu einem Barcode | – |
 | `tools/scantest.py` | zeigt rohe Tasten des Scanners | – |
 | `tools/mock_easyjob.py` | nachgebauter easyjob-Server für Tests | neue easyjob-Antwortformate nachbilden |
-| `tools/make_hidden_cursor.py` | unsichtbarer Mauszeiger für den Kiosk | – |
 | `tests/` | Ende-zu-Ende-Tests und Decoder-Tests | bei jeder Änderung erweitern |
 
 ---
@@ -236,7 +235,7 @@ Antwort mit `tools/easyjob_lookup.py` ansehen, in `tools/mock_easyjob.py` nachbi
 
 ### Touchscreen und QR-Code
 
-Antippen kommt im Browser als `click` an. `app.js` hängt den Listener an `<tbody id="list">` (die Zeilen werden bei jedem Neuzeichnen ersetzt) und liest den Barcode aus `data-code`. `showQr()` lädt `/api/qr.svg?code=…`, die Anzeigedauer steht in `QR_SECONDS`. Der Server erzeugt den QR-Code in `app/qr.py`. `tests/test_qr.py` vergleicht jede erzeugte Matrix mit einer unabhängigen QR-Implementierung, sofern Node.js mit npm vorhanden ist (npm bringt im Paket `qrcode-terminal` den QR-Encoder von Kazuhiko Arase mit). Gesten sind gesperrt über CSS (`touch-action: none`) und die Kiosk-Parameter `--disable-pinch` und `--overscroll-history-navigation=0`. Der Scanner-Leser ignoriert Touchscreens, weil sie keine Enter-, 1- und 0-Tasten haben.
+Antippen am Touchscreen und Mausklick kommen im Browser beide als `click` an. Der Mauszeiger ist sichtbar; die Admin-Einstellung `show_cursor` (bzw. `SHOW_CURSOR` in config.env) blendet ihn über die CSS-Klasse `body.hide-cursor` aus, ohne Neustart. `app.js` hängt den Listener an `<tbody id="list">` (die Zeilen werden bei jedem Neuzeichnen ersetzt) und liest den Barcode aus `data-code`. `showQr()` lädt `/api/qr.svg?code=…`, die Anzeigedauer steht in `QR_SECONDS`. Der Server erzeugt den QR-Code in `app/qr.py`. `tests/test_qr.py` vergleicht jede erzeugte Matrix mit einer unabhängigen QR-Implementierung, sofern Node.js mit npm vorhanden ist (npm bringt im Paket `qrcode-terminal` den QR-Encoder von Kazuhiko Arase mit). Gesten sind gesperrt über CSS (`touch-action: none`) und die Kiosk-Parameter `--disable-pinch` und `--overscroll-history-navigation=0`. Der Scanner-Leser ignoriert Touchscreens, weil sie keine Enter-, 1- und 0-Tasten haben.
 
 ### Aussehen der Anzeige
 

@@ -313,6 +313,19 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(after["easyjob_url"], before["easyjob_url"])
         self.assertTrue(self.state()["browser_scanner"])
 
+    def test_show_cursor_setting(self):
+        """Mauszeiger: Standard sichtbar, im Admin ausschaltbar, Anzeige erfährt es über /api/state."""
+        self.assertTrue(self.state()["show_cursor"])
+        _, cookie = self.login()
+        code, _, _ = self.post("/api/admin/settings", {"show_cursor": False}, cookie)
+        self.assertEqual(code, 200)
+        self.assertFalse(self.state()["show_cursor"])
+        settings = json.loads(urllib.request.urlopen(urllib.request.Request(
+            f"http://127.0.0.1:{self.qs_port}/api/admin/settings", headers={"Cookie": cookie})).read())
+        self.assertFalse(settings["show_cursor"])
+        self.post("/api/admin/settings", {"show_cursor": True}, cookie)
+        self.assertTrue(self.state()["show_cursor"])
+
     def test_admin_password_change_and_clear(self):
         """Admin-Passwort ändern (altes gilt nicht mehr) und Liste über den Admin leeren."""
         _, cookie = self.login()

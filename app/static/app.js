@@ -9,8 +9,8 @@
  *   2. Rückmeldung geben: großes Banner + Piepton bei REIN / RAUS /
  *      UNBEKANNT / GELEERT (handleEvent()).
  *   3. Fußzeile: IP-Adressen, Admin-Adresse, Freigabe-Pfad (renderFooter()).
- *   4. Touchscreen: Antippen eines Artikels zeigt dessen Barcode groß als
- *      QR-Code (showQr(); Bild kommt als SVG von GET /api/qr.svg?code=…).
+ *   4. Touchscreen oder Maus: Antippen/Anklicken eines Artikels zeigt dessen
+ *      Barcode groß als QR-Code (showQr(); Bild kommt als SVG von GET /api/qr.svg?code=…).
  *   5. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
  *      ganzen Seite einsammeln und an POST /api/scan schicken.
  *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
@@ -140,6 +140,8 @@ function render(state) {
   $("title").textContent = state.title;
   document.title = state.title;
   $("count").textContent = state.count;
+  // Mauszeiger je nach Admin-Einstellung zeigen/ausblenden (CSS-Klasse, wirkt sofort)
+  document.body.classList.toggle("hide-cursor", state.show_cursor === false);
   // Status-LED oben rechts: CSS-Klasse "ej online|offline|unbekannt|nicht-konfiguriert"
   // bestimmt die Farbe (siehe style.css).
   const ej = $("ej");

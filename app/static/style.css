@@ -2,11 +2,13 @@
  * Quickscan – Anzeige (index.html)
  * Dunkles Design für gute Lesbarkeit aus der Entfernung.
  * Alle Größen in vh/vw, damit es auf jedem Bildschirm passt.
- * cursor: none blendet den Mauszeiger auf der Seite aus.
+ * Mauszeiger: sichtbar; Admin-Einstellung "ausblenden" setzt body.hide-cursor.
  * ========================================================================= */
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #111418; color: #e8eaed;
-  font-family: "DejaVu Sans", "Segoe UI", Arial, sans-serif; cursor: none; overflow: hidden; }
+  font-family: "DejaVu Sans", "Segoe UI", Arial, sans-serif; overflow: hidden; }
+/* Mauszeiger ausblenden, wenn im Admin-Bereich so eingestellt (render() in app.js) */
+body.hide-cursor, body.hide-cursor * { cursor: none !important; }
 /* Touchscreen: kein Zoomen/Wischen, kein Markieren, kein grauer Tipp-Schatten.
  * Antippen (click) funktioniert trotzdem. */
 html, body { touch-action: none; user-select: none; -webkit-user-select: none;
@@ -67,6 +69,7 @@ tr.unknown td.name { color: #ff8a80; }
 /* ---------- QR-Fenster (Touchscreen: Artikel antippen) ----------
  * Großer QR-Code des Barcodes auf weißem Grund, darüber der Name.
  * Schließt per Antippen, nach QR_SECONDS (app.js) oder beim nächsten Scan. */
+tr[data-code] { cursor: pointer; }               /* Maus: Zeile ist anklickbar */
 tr[data-code]:active td { background: #2a3140; }
 .qr { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center;
   justify-content: center; background: rgba(8, 10, 13, .88); }

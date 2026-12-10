@@ -102,6 +102,7 @@ function formValues() {
     easyjob_password: $("easyjob_password").value,
     easyjob_verify_tls: $("easyjob_verify_tls").checked,
     title: $("title").value.trim(),
+    show_cursor: $("show_cursor").checked,
   };
 }
 
@@ -118,6 +119,7 @@ async function loadSettings() {
     : "Noch kein Passwort gespeichert.";
   $("easyjob_verify_tls").checked = s.easyjob_verify_tls;
   $("title").value = s.title;
+  $("show_cursor").checked = s.show_cursor;
   $("scanner_mode").value = s.scanner_mode;
   $("scanner_layout").value = s.scanner_layout;
   $("count").textContent = s.count;

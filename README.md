@@ -65,7 +65,7 @@ Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und 
 
 * **easyjob-Zugang** (Adresse, Benutzer, Passwort) eintragen und ändern. Die Änderung gilt sofort, ohne Neustart.
 * **Verbindung testen**, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer/Passwort nicht stimmen.
-* die **Überschrift** auf dem Bildschirm ändern,
+* die **Überschrift** auf dem Bildschirm ändern und den **Mauszeiger** auf dem Bildschirm ein- oder ausblenden (Standard: sichtbar; wirkt sofort),
 * den **Scanner** einstellen (direkt lesen oder über den Browser, Tastaturlayout Deutsch/US) und **live sehen, was der Scanner sendet**: Gerät, Code, Tippgeschwindigkeit, und ob der Scan auf die Liste kam,
 * die **Liste als CSV herunterladen** oder **leeren** (sie wird vorher archiviert),
 * das **Admin-Passwort ändern**.
@@ -82,7 +82,7 @@ Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es 
 | easyjob offline | Name aus dem Cache (Hinweis „aus Cache“) oder „easyjob offline“. Der Name wird automatisch nachgeladen, sobald easyjob wieder da ist |
 | Barcode **`QUICKSCAN-LEEREN`** scannen | Liste wird ins Archiv kopiert und geleert |
 
-**Touchscreen:** Tippt man in der Liste auf einen Artikel, erscheint sein Barcode groß als **QR-Code**, darüber der Artikelname, z. B. zum Abscannen mit einem Handscanner oder Handy. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder beim nächsten Scan. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Zoomen, Wischen und Kontextmenü sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
+**Touchscreen oder Maus:** Tippt oder klickt man in der Liste auf einen Artikel, erscheint sein Barcode groß als **QR-Code**, darüber der Artikelname, z. B. zum Abscannen mit einem Handscanner oder Handy. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder beim nächsten Scan. Der QR-Code wird auf dem Pi erzeugt, dafür ist kein Internet nötig. Zoomen, Wischen und Kontextmenü sind im Vollbild abgeschaltet. Ob der Touchscreen erkannt wird, zeigt `sudo /opt/quickscan/tools/diagnose.sh` unter „Scanner / Eingabegeräte“.
 
 Oben rechts zeigt eine **Status-LED** die easyjob-Verbindung: **grün** heißt verbunden, **rot blinkend** heißt offline, **gelb** heißt Prüfung läuft, **grau** heißt noch nicht eingerichtet. Der Pi prüft das jede Minute (`HEALTH_SECONDS`). In der Fußzeile stehen die **aktuellen IP-Adressen** des Pi, die Adresse des Admin-Bereichs und der Freigabe sowie der Gerätename.
 

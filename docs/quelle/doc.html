@@ -228,7 +228,7 @@ sudo reboot</code></pre>
     <tr><td>3</td><td>Konfiguration</td><td><code>/etc/quickscan/config.env</code> anlegen bzw. um neue Optionen ergänzen. Bestehende Werte bleiben. Alte Vorgaben werden angepasst (Scanner direkt lesen, Liste im Netz ansehbar).</td></tr>
     <tr><td>4</td><td>Dienst</td><td><code>quickscan.service</code> aktivieren, starten und prüfen</td></tr>
     <tr><td>5</td><td>Freigabe</td><td>Samba-Freigabe <code>[quickscan]</code> auf <code>/srv/quickscan</code>, nur lesbar</td></tr>
-    <tr><td>6</td><td>Vollbild</td><td><b>ohne Desktop (Lite):</b> <code>quickscan-kiosk.service</code> startet <code>cage</code> mit Chromium direkt auf dem Bildschirm (tty1), mit unsichtbarem Mauszeiger.<br><b>mit Desktop:</b> Autostart-Eintrag für den Benutzer und Desktop-Autologin.<br>In beiden Fällen: Chromium-Richtlinie gegen die Übersetzungsleiste (<code>/etc/chromium/policies/managed/quickscan.json</code>).</td></tr>
+    <tr><td>6</td><td>Vollbild</td><td><b>ohne Desktop (Lite):</b> <code>quickscan-kiosk.service</code> startet <code>cage</code> mit Chromium direkt auf dem Bildschirm (tty1).<br><b>mit Desktop:</b> Autostart-Eintrag für den Benutzer und Desktop-Autologin.<br>In beiden Fällen: Chromium-Richtlinie gegen die Übersetzungsleiste (<code>/etc/chromium/policies/managed/quickscan.json</code>).</td></tr>
     <tr><td>7</td><td>Ergebnis</td><td>Zusammenfassung mit Adressen von Liste, Admin-Bereich und Freigabe, ggf. Fehlerliste</td></tr>
   </table>
   <p>Ob ein Desktop vorhanden ist, erkennt der Installer am Programm <code>/usr/sbin/lightdm</code>. Außerdem stellt er sicher, dass die Ordner <code>~/.config</code>, <code>~/.cache</code> und <code>~/.local</code> dem Benutzer gehören, damit Chromium starten kann.</p>
@@ -287,8 +287,8 @@ sudo bash install.sh</code></pre>
   <p>Die Fußzeile zeigt die <b>aktuellen IP-Adressen</b> des Pi, die Adresse des <b>Admin-Bereichs</b>, den Pfad der <b>Freigabe</b> und den <b>Gerätenamen</b>. So findet man den Pi im Netzwerk, ohne nachzusehen.</p>
   <p>Passen nicht alle Einträge auf den Bildschirm, zeigt die letzte Zeile „… und N weitere“. Die vollständige Liste steht immer in der CSV-Datei.</p>
 
-  <h3>Touchscreen: QR-Code eines Artikels anzeigen</h3>
-  <p>Tippt man in der Liste auf einen Artikel, erscheint sein Barcode groß als QR-Code, darüber der Artikelname. So lässt er sich z. B. mit einem Handscanner oder Handy abscannen, ohne das Etikett suchen zu müssen. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder sobald ein neuer Artikel gescannt wird.</p>
+  <h3>Touchscreen oder Maus: QR-Code eines Artikels anzeigen</h3>
+  <p>Tippt oder klickt man in der Liste auf einen Artikel, erscheint sein Barcode groß als QR-Code, darüber der Artikelname. So lässt er sich z. B. mit einem Handscanner oder Handy abscannen, ohne das Etikett suchen zu müssen. Das Fenster schließt sich durch Antippen, nach 30 Sekunden oder sobald ein neuer Artikel gescannt wird.</p>
   <figure>
     <img src="anzeige-qr.png" style="width:60%" alt="QR-Code">
     <figcaption>Abbildung 3: Nach dem Antippen eines Artikels. Der QR-Code enthält genau den Barcode (hier <code>BT@si658</code>).</figcaption>
@@ -307,7 +307,7 @@ sudo bash install.sh</code></pre>
   <h3>easyjob-Verbindung</h3>
   <figure>
     <img src="admin-easyjob.png" style="width:68%" alt="Admin easyjob">
-    <figcaption>Abbildung 4: easyjob-Zugang, Verbindungstest und Überschrift der Anzeige.</figcaption>
+    <figcaption>Abbildung 4: easyjob-Zugang, Verbindungstest, Überschrift und Mauszeiger der Anzeige.</figcaption>
   </figure>
   <ul>
     <li><b>WebApi-Adresse</b>, <b>Benutzer</b>, <b>Passwort</b>: Änderungen gelten sofort, ohne Neustart. Danach werden alle Einträge der Liste neu nachgeschlagen.</li>
@@ -315,6 +315,7 @@ sudo bash install.sh</code></pre>
     <li><b>TLS-Zertifikat prüfen</b>: nur bei https wichtig. Bei einem selbstsignierten Zertifikat ausschalten.</li>
     <li><b>Verbindung testen</b> prüft die eingegebenen Daten, ohne sie zu speichern, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer bzw. Passwort nicht stimmen.</li>
     <li><b>Überschrift</b>: Titel oben auf dem Bildschirm.</li>
+    <li><b>Mauszeiger auf dem Bildschirm zeigen</b>: Standard an, damit man Artikel auch per Maus anklicken kann. Aus = reiner Touch- oder Scanner-Betrieb ohne störenden Zeiger. Wirkt sofort.</li>
   </ul>
 
   <h3>Scanner</h3>
@@ -467,6 +468,7 @@ BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob
     <tr><td><code>EASYJOB_PASSWORD</code></td><td><i>leer</i></td><td>Passwort des easyjob-Benutzers</td></tr>
     <tr><td><code>EASYJOB_VERIFY_TLS</code></td><td><code>1</code></td><td><code>0</code> bei https mit selbstsigniertem Zertifikat</td></tr>
     <tr><td><code>TITLE</code></td><td><code>Schnell-Entnahme Lager</code></td><td>Überschrift auf dem Bildschirm</td></tr>
+    <tr><td><code>SHOW_CURSOR</code></td><td><code>1</code></td><td>Mauszeiger auf dem Bildschirm zeigen (<code>0</code> = ausblenden)</td></tr>
     <tr><td><code>SCANNER_MODE</code></td><td><code>evdev</code></td><td><code>evdev</code> = Scanner direkt lesen, <code>browser</code> = Tastatur im Browser</td></tr>
     <tr><td><code>SCANNER_LAYOUT</code></td><td><code>de</code></td><td>Layout des Scanners: <code>de</code> oder <code>us</code> (wird bei Bedarf automatisch umgestellt)</td></tr>
     <tr><td colspan="3" style="background:#e4e8ee"><b>Zugang und Netzwerk</b></td></tr>
@@ -550,7 +552,7 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <h4>3. Schwarzer Bildschirm mit Mauszeiger</h4>
     <div class="row"><span>Symptom</span><span>cage startete, aber Chromium stürzte in einer Schleife ab. Im Kiosk-Log: <code>FATAL … path_service.cc … Failed to get the path for 1001</code>.</span></div>
     <div class="row"><span>Ursache</span><span>Der Ordner <code>~/.config</code> gehörte <code>root</code> statt dem Benutzer, weil der alte Installer ihn als root angelegt hatte. Chromium konnte sein Profil nicht anlegen.</span></div>
-    <div class="row"><span>Lösung</span><span>Installer korrigiert die Besitzer von <code>~/.config</code>, <code>~/.cache</code> und <code>~/.local</code>. Das Kiosk-Skript erkennt den Fall und meldet die Lösung im Log. Von Hand: <code>sudo chown -R &lt;benutzer&gt;: ~/.config</code>. Zusätzlich: unsichtbarer Mauszeiger, Neustart-Schleife und automatischer Wechsel auf Software-Rendering.</span></div>
+    <div class="row"><span>Lösung</span><span>Installer korrigiert die Besitzer von <code>~/.config</code>, <code>~/.cache</code> und <code>~/.local</code>. Das Kiosk-Skript erkennt den Fall und meldet die Lösung im Log. Von Hand: <code>sudo chown -R &lt;benutzer&gt;: ~/.config</code>. Zusätzlich: Neustart-Schleife und automatischer Wechsel auf Software-Rendering.</span></div>
   </div>
 
   <div class="problem">
@@ -639,8 +641,8 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td><code>config.example.env</code></td><td>Vorlage für <code>/etc/quickscan/config.env</code> mit Beschreibung aller Optionen</td></tr>
     <tr><td><code>systemd/</code></td><td>Dienste <code>quickscan.service</code>, <code>quickscan-kiosk.service</code> und PAM-Datei</td></tr>
     <tr><td><code>kiosk/quickscan-kiosk.sh</code></td><td>startet Chromium im Vollbild mit Neustart-Schleife und Log</td></tr>
-    <tr><td><code>tools/</code></td><td><code>diagnose.sh</code>, <code>easyjob_lookup.py</code>, <code>scantest.py</code>, <code>mock_easyjob.py</code> (Test-easyjob), <code>make_hidden_cursor.py</code></td></tr>
-    <tr><td><code>tests/</code></td><td>automatische Tests (24 Testfälle, QR-Codes gegen eine unabhängige Implementierung geprüft)</td></tr>
+    <tr><td><code>tools/</code></td><td><code>diagnose.sh</code>, <code>easyjob_lookup.py</code>, <code>scantest.py</code>, <code>mock_easyjob.py</code> (Test-easyjob)</td></tr>
+    <tr><td><code>tests/</code></td><td>automatische Tests (25 Testfälle, QR-Codes gegen eine unabhängige Implementierung geprüft)</td></tr>
     <tr><td><code>README.md</code>, <code>ENTWICKLER.md</code></td><td>Kurzanleitung und Entwickler-Handbuch</td></tr>
   </table>
 
