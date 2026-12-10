@@ -15,7 +15,7 @@
 #   4. Dienst quickscan.service einrichten und starten
 #   5. Samba-Freigabe [quickscan] -> /srv/quickscan (nur lesen; Benutzer
 #      "quickscan" mit Passwort oder Gastzugriff, wird beim ersten Mal gefragt)
-#   6. Vollbild-Anzeige:
+#   6. Vollbild-Anzeige (inkl. Chromium-Richtlinie gegen die Übersetzungsleiste):
 #        mit Desktop  (lightdm vorhanden) -> Autostart-Eintrag für den Benutzer
 #        ohne Desktop (Pi OS Lite)        -> quickscan-kiosk.service (cage auf tty1)
 #   Am Ende: Zusammenfassung mit Adressen und ggf. Fehlerliste.
@@ -195,6 +195,15 @@ for d in .config .cache .local; do
   [ -e "$KIOSK_HOME/$d" ] && chown -R "$KIOSK_USER:$(id -gn "$KIOSK_USER")" "$KIOSK_HOME/$d"
 done
 as_user mkdir -p "$KIOSK_HOME/.config" "$KIOSK_HOME/.cache"
+
+# Chromium-Richtlinie: keine Google-Übersetzungsleiste (verdeckte sonst oben
+# rechts Uhr und LED). Gilt für das ganze System, also auch für Chromium am Desktop.
+for pol in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
+  [ "$pol" = /etc/chromium-browser/policies/managed ] && [ ! -d /etc/chromium-browser ] && continue
+  install -d -m 0755 "$pol"
+  printf '{\n  "TranslateEnabled": false\n}\n' > "$pol/quickscan.json"
+  chmod 0644 "$pol/quickscan.json"
+done
 
 if [ -x /usr/sbin/lightdm ]; then
   # ===== Variante A: Raspberry Pi OS mit Desktop -> Autostart beim Desktop-Login

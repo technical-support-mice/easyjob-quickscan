@@ -75,6 +75,7 @@ Ablauf eines Scans:
 | `/srv/quickscan/` | Samba-Freigabe mit den CSV-Dateien | quickscan, 2775 |
 | `~/.cache/quickscan-kiosk.log` | Log des Kiosk-Skripts | Pi-Benutzer |
 | `~/.config/quickscan-chromium/` | Chromium-Profil des Kiosks | Pi-Benutzer |
+| `/etc/chromium/policies/managed/quickscan.json` | Chromium-Richtlinie `TranslateEnabled=false` (keine Übersetzungsleiste) | root 0644 |
 
 Dienste:
 

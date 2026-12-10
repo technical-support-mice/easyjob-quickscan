@@ -101,12 +101,12 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
       <div><b>Für Anwender</b>Bedienung, Admin-Bereich, Dateifreigabe und Nachbuchen</div>
       <div><b>Für die Technik</b>Installation, Update, Konfiguration und Fehlersuche</div>
       <div><b>Für Entwickler</b>Architektur, Schnittstellen, Datenbank und Erweiterungen</div>
-      <div><b>Erfahrungen aus der Inbetriebnahme</b>alle Probleme vom ersten Einsatz mit Ursache und Lösung</div>
+      <div><b>Erfahrungen aus der Inbetriebnahme</b>alle Probleme der ersten Einsatztage mit Ursache und Lösung</div>
     </div>
     <img src="anzeige.png" alt="Anzeige">
   </div>
   <div class="meta">
-    Stand: 9. Dezember 2026 · Quellcode: GitHub-Repository <b>technical-support-mice/easyjob-quickscan</b> (Branch <code>main</code>) ·
+    Stand: 10. Dezember 2026 · Quellcode: GitHub-Repository <b>technical-support-mice/easyjob-quickscan</b> (Branch <code>main</code>) ·
     Ergänzend im Repository: <code>README.md</code> (Kurzanleitung) und <code>ENTWICKLER.md</code> (Entwickler-Handbuch).
     Diese Dokumentation enthält bewusst keine Passwörter oder Zugangsdaten.
   </div>
@@ -228,7 +228,7 @@ sudo reboot</code></pre>
     <tr><td>3</td><td>Konfiguration</td><td><code>/etc/quickscan/config.env</code> anlegen bzw. um neue Optionen ergänzen. Bestehende Werte bleiben. Alte Vorgaben werden angepasst (Scanner direkt lesen, Liste im Netz ansehbar).</td></tr>
     <tr><td>4</td><td>Dienst</td><td><code>quickscan.service</code> aktivieren, starten und prüfen</td></tr>
     <tr><td>5</td><td>Freigabe</td><td>Samba-Freigabe <code>[quickscan]</code> auf <code>/srv/quickscan</code>, nur lesbar</td></tr>
-    <tr><td>6</td><td>Vollbild</td><td><b>ohne Desktop (Lite):</b> <code>quickscan-kiosk.service</code> startet <code>cage</code> mit Chromium direkt auf dem Bildschirm (tty1), mit unsichtbarem Mauszeiger.<br><b>mit Desktop:</b> Autostart-Eintrag für den Benutzer und Desktop-Autologin.</td></tr>
+    <tr><td>6</td><td>Vollbild</td><td><b>ohne Desktop (Lite):</b> <code>quickscan-kiosk.service</code> startet <code>cage</code> mit Chromium direkt auf dem Bildschirm (tty1), mit unsichtbarem Mauszeiger.<br><b>mit Desktop:</b> Autostart-Eintrag für den Benutzer und Desktop-Autologin.<br>In beiden Fällen: Chromium-Richtlinie gegen die Übersetzungsleiste (<code>/etc/chromium/policies/managed/quickscan.json</code>).</td></tr>
     <tr><td>7</td><td>Ergebnis</td><td>Zusammenfassung mit Adressen von Liste, Admin-Bereich und Freigabe, ggf. Fehlerliste</td></tr>
   </table>
   <p>Ob ein Desktop vorhanden ist, erkennt der Installer am Programm <code>/usr/sbin/lightdm</code>. Außerdem stellt er sicher, dass die Ordner <code>~/.config</code>, <code>~/.cache</code> und <code>~/.local</code> dem Benutzer gehören, damit Chromium starten kann.</p>
@@ -514,6 +514,7 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>Kein Vollbild (Lite)</td><td><code>systemctl status quickscan-kiosk</code>, Kiosk-Log ansehen, <code>sudo systemctl restart quickscan-kiosk</code>.</td></tr>
     <tr><td>Kein Vollbild (Desktop)</td><td>Fehlt das Kiosk-Log, wurde der Autostart nie ausgeführt. Desktop-Autologin prüfen: <code>sudo raspi-config</code> → System Options → Boot / Auto Login.</td></tr>
     <tr><td>Schwarzer Bildschirm mit Mauszeiger</td><td>Kiosk-Log prüfen. Stürzt Chromium sofort ab, schaltet das Skript nach zwei Versuchen auf Software-Rendering. Dauerhaft: <code>touch ~/.config/quickscan-kiosk-nogpu</code> und Kiosk neu starten.</td></tr>
+    <tr><td>Übersetzungsleiste „German / English“ oben rechts</td><td>Mit dem aktuellen Stand nicht mehr möglich. Falls sie erscheint: <code>git pull &amp;&amp; sudo bash install.sh</code> (Update einspielen, Anzeige startet neu). Prüfen: <code>cat /etc/chromium/policies/managed/quickscan.json</code> muss <code>"TranslateEnabled": false</code> zeigen.</td></tr>
     <tr><td>Konsole am Pi nötig</td><td><code>Strg+Alt+F2</code> wechselt zu einer Text-Konsole, <code>Strg+Alt+F1</code> zurück zur Liste. SSH geht immer.</td></tr>
     <tr><td>Kiosk kurz beenden</td><td>Lite: <code>sudo systemctl stop quickscan-kiosk</code>. Desktop: <code>pkill -f quickscan-kiosk; pkill chromium</code>.</td></tr>
   </table>
@@ -521,7 +522,7 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
 
 <section style="margin-top:20pt" id="s10b">
   <h2 style="font-size:15pt">Probleme bei der Inbetriebnahme und ihre Lösung</h2>
-  <p>Diese Probleme sind beim ersten Einsatz am 9. Dezember 2026 aufgetreten. Alle sind im Programm behoben. Die Liste hilft, ähnliche Symptome schnell einzuordnen.</p>
+  <p>Diese Probleme sind beim ersten Einsatz am 9. und 10. Dezember 2026 aufgetreten. Alle sind im Programm behoben. Die Liste hilft, ähnliche Symptome schnell einzuordnen.</p>
 
   <div class="problem">
     <h4>1. Webseite nicht erreichbar, Dienst nicht aktiv</h4>
@@ -575,6 +576,13 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <h4>8. Diagnose zeigte ein Passwort im Klartext</h4>
     <div class="row"><span>Ursache</span><span>Das Diagnoseskript blendete nur das easyjob-Passwort aus, nicht das Admin-Passwort.</span></div>
     <div class="row"><span>Lösung</span><span>Alle Werte, deren Name auf <code>PASSWORD</code> endet, werden ausgeblendet, ebenso Passwörter aus dem Admin-Bereich. <b>Empfehlung:</b> Das Admin-Passwort, das bei der Inbetriebnahme sichtbar war, im Admin-Bereich ändern, falls noch nicht geschehen.</span></div>
+  </div>
+
+  <div class="problem">
+    <h4>9. Google-Übersetzungsleiste verdeckt Uhr und LED</h4>
+    <div class="row"><span>Symptom</span><span>Oben rechts erschien die Leiste „German / English“ von Google Übersetzer über der Uhr.</span></div>
+    <div class="row"><span>Ursache</span><span>Chromium lief ohne deutsches Sprachpaket auf Englisch. Weil die Seite deutsch ist, bot er eine Übersetzung an. Der alte Startparameter <code>--disable-features=Translate</code> reichte bei Chromium 156 nicht mehr.</span></div>
+    <div class="row"><span>Lösung</span><span>Dreifach abgesichert: Die Seiten sind mit <code>translate="no"</code> und <code>&lt;meta name="google" content="notranslate"&gt;</code> markiert, Chromium startet mit <code>--lang=de --accept-lang=de-DE,de</code>, und der Installer setzt die Richtlinie <code>TranslateEnabled=false</code>.</span></div>
   </div>
 </section>
 
