@@ -21,7 +21,12 @@
  *   6. Display-Standby: nach DISPLAY_STANDBY_MIN ohne Scan/Berührung wird der
  *      Bildschirm schwarz (#standby). Ein Scan oder eine Berührung weckt ihn;
  *      die weckende Berührung löst sonst nichts aus (kein QR-Code).
- *   7. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
+ *   7. Bildschirmtastatur (keyboard.js): Button oben rechts öffnet "Barcode
+ *      von Hand eingeben" (openManual(), wird wie ein Scan behandelt). In der
+ *      aufgeklappten Zeile steht darunter ein Notizfeld; Antippen öffnet die
+ *      Tastatur, "Speichern" schickt die Notiz an POST /api/note. Die Notiz
+ *      steht dann kleiner unter dem Artikelnamen und in der CSV.
+ *   8. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
  *      ganzen Seite einsammeln und an POST /api/scan schicken.
  *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
  *      meldet /api/state browser_scanner=false und diese Datei ignoriert
@@ -74,7 +79,7 @@ function submitBuffer(byPause) {
 
 // Tastendrücke auf der ganzen Seite abfangen (kein Eingabefeld nötig).
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeQr(); return; }  // QR-Code per Tastatur schließen
+  if (e.key === "Escape") { closeManual(); closeQr(); return; }  // Fenster/QR per Tastatur schließen
   if (!browserScanner) return;
   if (e.key === "Enter" || e.key === "Tab") {
     e.preventDefault();
@@ -181,15 +186,17 @@ function render(state) {
     const isNew = version >= 0 && !knownCodes.has(it.barcode);
     const name = it.name || (it.status === "unknown" ? "Unbekannter Barcode" : "Artikelname wird geladen …");
     const tag = TAGS[it.status] ? `<span class="tag ${it.status}">${TAGS[it.status]}</span>` : "";
-    // aufgeklappte Zeile: QR-Code rechts im Barcode-Feld
+    const note = it.note ? `<div class="note">${esc(it.note)}</div>` : "";   // Notiz unter dem Namen
+    // aufgeklappte Zeile: QR-Code rechts im Barcode-Feld, darunter eine Zeile mit dem Notizfeld
     const open = it.barcode === openCode && qrUrl;
     const qrImg = open ? `<img class="rowqr" src="${qrUrl}" alt="QR-Code">` : "";
+    const detail = open ? `<tr class="detail"><td colspan="4">${noteEditor(it)}</td></tr>` : "";
     // data-code: Barcode für das Antippen (openQr)
     return `<tr class="${isNew ? "new " : ""}${open ? "open " : ""}${it.status}" data-code="${esc(it.barcode)}">
       <td class="time">${fmtWhen(it.scanned_at)}</td>
-      <td class="name">${esc(name)}${tag}</td>
+      <td class="name">${esc(name)}${tag}${note}</td>
       <td class="user">${esc(it.user)}</td>
-      <td class="code"><div class="codecell"><span>${esc(it.barcode)}</span>${qrImg}</div></td></tr>`;
+      <td class="code"><div class="codecell"><span>${esc(it.barcode)}</span>${qrImg}</div></td></tr>${detail}`;
   }).join("");
   knownCodes = fresh;
   $("empty").style.display = state.items.length ? "none" : "block";
@@ -314,7 +321,7 @@ function handleEvent(ev, firstLoad) {
   const label = (ev.name || ev.barcode) + (ev.user ? "  ·  " + ev.user : "");
   const isNew = !prev || prev.id !== ev.id;
 
-  if (isNew) {
+  if (isNew && !OSK.isOpen()) {   // (während auf der Tastatur getippt wird, bleibt alles stehen)
     closeQr(false);            // neuer Scan: QR-Code zuklappen (render() folgt direkt)
     $("main").scrollTop = 0;   // und nach oben, dort steht der neue Eintrag
   }
@@ -376,15 +383,21 @@ async function openQr(code) {
     openCode = null;
     return;
   }
-  qrTimer = setTimeout(() => closeQr(), QR_SECONDS * 1000);
+  restartQrTimer();
   if (lastState) render(lastState);
-  const row = document.querySelector("#list tr.open");   // aufgeklappte Zeile ganz sichtbar machen
+  const row = document.querySelector("#list tr.detail");   // aufgeklappte Zeile + Notizfeld ganz sichtbar
   if (row) row.scrollIntoView({ block: "nearest" });
+}
+
+function restartQrTimer() {
+  clearTimeout(qrTimer);
+  qrTimer = setTimeout(() => closeQr(), QR_SECONDS * 1000);
 }
 
 /** QR-Code zuklappen. redraw=false, wenn ohnehin gleich render() folgt. */
 function closeQr(redraw = true) {
   clearTimeout(qrTimer);
+  if (noteEditing) { noteEditing = false; OSK.close(); }   // ungespeicherte Notiz verwerfen
   if (qrUrl) URL.revokeObjectURL(qrUrl);
   const wasOpen = openCode !== null;
   openCode = null;
@@ -395,11 +408,107 @@ function closeQr(redraw = true) {
 // Antippen am Touchscreen und Mausklick kommen beide als "click" an. Der
 // Listener hängt an <tbody>, weil render() die Zeilen bei jeder Änderung neu erzeugt.
 $("list").addEventListener("click", (e) => {
+  if (e.target.closest("#noteField")) { startNoteEdit(); return; }
+  if (e.target.closest("#noteDel")) { saveNote(""); return; }
   const tr = e.target.closest("tr[data-code]");
-  if (!tr) return;
+  if (!tr) return;               // z. B. Klick in die Notiz-Zeile neben das Feld
   if (tr.dataset.code === openCode) closeQr();
   else openQr(tr.dataset.code);
 });
+
+// ---------- Notiz zu einem Artikel (Bildschirmtastatur) ----------
+// Die Notiz gehört zum Listeneintrag (Server: items.note, CSV-Spalte "Notiz").
+// noteEditing: Tastatur bearbeitet gerade die Notiz der aufgeklappten Zeile;
+// noteDraft: der getippte, noch nicht gespeicherte Text. render() baut das
+// Feld aus noteDraft neu auf, deshalb geht beim Neuzeichnen nichts verloren.
+let noteEditing = false, noteDraft = "";
+
+/** Text für ein Eingabefeld der Anzeige: Inhalt + blinkender Strich oder Platzhalter. */
+function fieldHtml(text, editing, placeholder) {
+  if (!text && !editing) return `<span class="ph">${esc(placeholder)}</span>`;
+  return esc(text) + (editing ? '<span class="caret"></span>' : "");
+}
+
+/** Notiz-Zeile unter dem aufgeklappten Artikel. */
+function noteEditor(it) {
+  const val = noteEditing ? noteDraft : it.note;
+  const del = !noteEditing && it.note ? '<button type="button" class="notedel" id="noteDel">Notiz löschen</button>' : "";
+  return `<div class="notebox${noteEditing ? " editing" : ""}"><span class="notelbl">Notiz</span>
+    <div class="notefield" id="noteField">${fieldHtml(val, noteEditing, "Hier tippen, um eine Notiz zu schreiben")}</div>${del}</div>`;
+}
+
+function currentItem() {
+  return lastState && lastState.items.find((i) => i.barcode === openCode);
+}
+
+/** Notizfeld angetippt: Tastatur öffnen (Zeile bleibt offen, solange getippt wird). */
+function startNoteEdit() {
+  const it = currentItem();
+  if (!it || noteEditing) return;
+  noteEditing = true;
+  noteDraft = it.note || "";
+  clearTimeout(qrTimer);
+  OSK.open({
+    value: noteDraft, maxLength: 200, enterLabel: "Speichern",
+    onChange: (t) => {
+      noteDraft = t;
+      const f = $("noteField");
+      if (f) f.innerHTML = fieldHtml(t, true, "");
+    },
+    onEnter: (t) => saveNote(t),
+    onCancel: () => { noteEditing = false; restartQrTimer(); render(lastState); },
+  });
+  render(lastState);
+  // Feld über der Tastatur sichtbar machen (die Liste wird dafür kürzer, siehe style.css)
+  requestAnimationFrame(() => {
+    const row = document.querySelector("#list tr.detail");
+    if (row) row.scrollIntoView({ block: "nearest" });
+  });
+}
+
+/** Notiz speichern (leer = löschen) – POST /api/note, nur am Pi selbst erlaubt. */
+async function saveNote(text) {
+  const code = openCode;
+  noteEditing = false;
+  OSK.close();
+  if (!code) return;
+  try {
+    const r = await fetch("/api/note", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ barcode: code, note: text }),
+    });
+    if (r.status === 403) showBanner("unknown", "Notizen gehen nur direkt am Pi – hier nur Anzeige");
+    else if (!r.ok) showBanner("unknown", "Notiz nicht gespeichert: Artikel ist nicht mehr auf der Liste");
+  } catch (_) {
+    showBanner("unknown", "Server nicht erreichbar – Notiz nicht gespeichert");
+  }
+  restartQrTimer();
+  poll(true);
+}
+
+// ---------- Barcode von Hand eingeben (Button oben rechts) ----------
+// Öffnet ein Feld mit der Bildschirmtastatur. "Übernehmen" schickt den Code
+// über sendScan() – also genau wie ein Scan (rein/raus, Benutzer-Anmeldung).
+function openManual() {
+  closeQr();
+  $("manual").hidden = false;
+  OSK.open({
+    value: "", maxLength: 100, enterLabel: "Übernehmen",
+    onChange: (t) => { $("manualField").innerHTML = fieldHtml(t, true, ""); },
+    onEnter: (t) => { closeManual(); const code = t.trim(); if (code) sendScan(code); },
+    onCancel: () => closeManual(),
+  });
+}
+
+function closeManual() {
+  if ($("manual").hidden) return;
+  $("manual").hidden = true;
+  OSK.close();
+}
+
+$("manualBtn").addEventListener("click", openManual);
+// Tippen neben das Fenster (auf den abgedunkelten Hintergrund) = Abbrechen
+$("manual").addEventListener("click", (e) => { if (e.target.id === "manual") closeManual(); });
 // Langes Drücken am Touchscreen soll kein Kontextmenü öffnen
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
@@ -426,6 +535,7 @@ function wake() {
 
 function enterStandby() {
   inStandby = true;
+  closeManual();
   closeQr();
   $("main").scrollTop = 0;
   $("standby").hidden = false;

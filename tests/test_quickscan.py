@@ -123,7 +123,7 @@ class QuickscanTest(unittest.TestCase):
         # Doppel-Lesung: derselbe Code direkt nochmal innerhalb DEBOUNCE_SECONDS wird ignoriert
         self.assertEqual(self.scan("4001")["result"], "ignored")
         rows = self.csv_rows()
-        self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer"])
+        self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer", "Notiz"])
         self.assertEqual({r[0] for r in rows[1:]}, {"@si1", "9999"})
         log = self.csv_rows("protokoll.csv")
         self.assertEqual([r[1] for r in log[1:]], ["rein", "rein", "rein", "raus"])
@@ -456,6 +456,33 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(self.post("/api/admin/users/delete", {"id": uid}, cookie)[0], 404)
         time.sleep(0.6)
         self.assertEqual(self.scan(badge)["result"], "added")   # jetzt ein normaler Barcode
+
+    def test_notes(self):
+        """Notiz am Touchscreen: wird bereinigt und gekürzt, steht in /api/state, CSV und
+        Protokoll; beim Austragen geht sie ins Protokoll; leere Notiz = löschen."""
+        self.scan("4001")
+        code, data, _ = self.post("/api/note", {"barcode": "4001", "note": "  Halle 3\n\tRegal 7 "})
+        self.assertEqual((code, data["note"]), (200, "Halle 3 Regal 7"))
+        self.assertEqual(self.items_settled()["4001"]["note"], "Halle 3 Regal 7")
+        rows = {r[0]: r for r in self.csv_rows()[1:]}
+        self.assertEqual(rows["4001"][5], "Halle 3 Regal 7")
+        self.assertEqual(self.post("/api/note", {"barcode": "4001", "note": "x" * 300})[1]["note"], "x" * 200)
+        self.assertEqual(self.post("/api/note", {"barcode": "nicht-da", "note": "a"})[0], 404)
+        self.assertEqual(self.post("/api/note", {"barcode": "4001", "note": ""})[0], 200)
+        self.assertEqual(self.state()["items"][0]["note"], "")
+        self.post("/api/note", {"barcode": "4001", "note": "an Halle 5 verliehen"})
+        time.sleep(0.6)
+        self.assertEqual(self.scan("4001")["result"], "removed")
+        log = self.csv_rows("protokoll.csv")
+        self.assertEqual(log[0][-1], "Notiz")
+        actions = [(r[1], r[5]) for r in log[1:]]
+        self.assertIn(("notiz", "Halle 3 Regal 7"), actions)
+        self.assertIn(("notiz gelöscht", ""), actions)
+        self.assertEqual(actions[-1], ("raus", "an Halle 5 verliehen"))
+        # Bildschirmtastatur wird ausgeliefert
+        status, headers, body = self.raw_get("/keyboard.js")
+        self.assertEqual(status, 200)
+        self.assertIn("const OSK", body)
 
     def test_standby_setting_and_activity(self):
         """Display-Standby: Standard 10 min, 0 = nie, auf 240 begrenzt; jeder Scan zählt

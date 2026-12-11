@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <!--
   Quickscan – Anzeige (Vollbild am Pi, Adresse "/")
-  Aufbau:  Kopfzeile (Titel, angemeldeter Benutzer, Zähler, easyjob-LED, Datum/Uhr)
+  Aufbau:  Kopfzeile (Titel, angemeldeter Benutzer, Zähler, easyjob-LED, Datum/Uhr,
+                     Button "Barcode von Hand eingeben")
            Banner   (Rückmeldung zum letzten Scan bzw. "bitte Ausweis scannen")
            Tabelle  (Datum/Zeit | Artikel | Benutzer | Barcode), neueste oben,
                     per Touch scrollbar; Spalte Benutzer nur, wenn Benutzer angelegt sind
            Fußzeile (IP-Adressen, Admin-Adresse, Freigabe, Hostname)
            Standby  (schwarze Fläche über allem, nach DISPLAY_STANDBY_MIN ohne Aktivität)
+           #manual  (Fenster "Barcode von Hand eingeben") und die Bildschirmtastatur
+                    #osk (keyboard.js, wird beim ersten Gebrauch erzeugt)
   Inhalt wird komplett von app.js aus /api/state gefüllt; hier steht nur
   das Gerüst. Farben/Größen in style.css (Größen in vh/vw = passt sich jedem
   Bildschirm an).
@@ -33,6 +36,11 @@
     <span id="count" class="count">0</span><span class="countlabel">Artikel</span>
     <span id="ej" class="ej"><span class="led"></span><span id="ejText">easyjob …</span></span>
     <span id="clock" class="clock"><span id="clockDate"></span><span id="clockTime"></span></span>
+    <!-- Barcode von Hand eingeben (öffnet #manual mit Bildschirmtastatur) -->
+    <button id="manualBtn" class="hdrbtn" type="button" title="Barcode von Hand eingeben" aria-label="Barcode von Hand eingeben">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M6 13h1M9.5 13h1M13 13h1M16.5 13h1M8 16h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
   </div>
 </header>
 <!-- Banner: Klasse idle|need|added|removed|unknown|cleared|login|logout, gesetzt von showBanner() -->
@@ -47,8 +55,17 @@
 </main>
 <!-- Fußzeile: gefüllt von renderFooter() in app.js -->
 <footer id="footer"></footer>
+<!-- Barcode von Hand eingeben: Feld oben, Bildschirmtastatur unten (app.js openManual) -->
+<div id="manual" hidden>
+  <div class="mbox">
+    <div class="mtitle">Barcode von Hand eingeben</div>
+    <div class="mfield" id="manualField"></div>
+    <div class="mhint">„Übernehmen“ verarbeitet den Code wie einen Scan (1× = rein, 2× = raus).</div>
+  </div>
+</div>
 <!-- Display-Standby: schwarz über allem; Scan oder Berührung weckt auf (app.js) -->
 <div id="standby" hidden></div>
+<script src="keyboard.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

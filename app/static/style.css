@@ -18,14 +18,14 @@ html, body { touch-action: none; user-select: none; -webkit-user-select: none;
 /* ---------- Kopfzeile ---------- */
 header { display: flex; align-items: center; justify-content: space-between;
   padding: 1.2vh 2vw; background: #1b2028; border-bottom: 2px solid #2b323d; }
-h1 { margin: 0; font-size: 3.6vh; font-weight: 600; white-space: nowrap; overflow: hidden;
+h1 { margin: 0; font-size: 3.4vh; font-weight: 600; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; min-width: 0; flex: 1 1 auto; margin-right: 1.5vw; }
-.meta { display: flex; align-items: baseline; gap: 1.2vw; font-size: 2.4vh; white-space: nowrap; flex: none; }
+.meta { display: flex; align-items: baseline; gap: 1vw; font-size: 2.4vh; white-space: nowrap; flex: none; }
 .count { font-size: 5vh; font-weight: 700; color: #fff; }
-.countlabel { color: #9aa4b2; margin-right: 1.5vw; }
+.countlabel { color: #9aa4b2; margin-right: .6vw; }
 /* ---------- easyjob-Status-LED: grün = verbunden, rot blinkend = offline,
  * gelb = wird geprüft, grau = nicht eingerichtet ---------- */
-.ej { display: inline-flex; align-items: center; gap: .6vw; font-size: 2.1vh; color: #c9d1db; }
+.ej { display: inline-flex; align-items: center; gap: .5vw; font-size: 1.9vh; color: #c9d1db; }
 .led { width: 1.9vh; height: 1.9vh; border-radius: 50%; background: #6b7380;
   box-shadow: inset 0 0 .3vh rgba(0,0,0,.5); }
 .ej.online .led { background: #2ecc5f; box-shadow: 0 0 1vh #2ecc5f, inset 0 0 .3vh rgba(0,0,0,.3); }
@@ -38,9 +38,9 @@ h1 { margin: 0; font-size: 3.6vh; font-weight: 600; white-space: nowrap; overflo
   align-items: flex-end; align-self: center; line-height: 1.15; }
 #clockDate { font-size: 1.8vh; }
 /* Angemeldeter Benutzer in der Kopfzeile (renderUser() in app.js) */
-.userbox { display: inline-flex; align-items: center; gap: .8vw; align-self: center;
+.userbox { display: inline-flex; align-items: center; gap: .6vw; align-self: center;
   padding: .5vh .5vw .5vh 1vw; border-radius: 99px; background: #1e4f36; border: 1px solid #2e7d50;
-  font-size: 2.3vh; font-weight: 600; margin-right: .8vw; }
+  font-size: 2.3vh; font-weight: 600; margin-right: .3vw; }
 #userName { max-width: 22vw; overflow: hidden; text-overflow: ellipsis; }
 .userbox .left { font-weight: 400; color: #b9e4c9; font-size: 1.9vh; font-variant-numeric: tabular-nums; }
 .userbox button { font: inherit; font-size: 1.8vh; font-weight: 600; color: #fff; background: #2e7d50;
@@ -49,6 +49,12 @@ h1 { margin: 0; font-size: 3.6vh; font-weight: 600; white-space: nowrap; overflo
 .userbox.none button, .userbox.none .left { display: none; }
 .userbox.optional { background: #262c35; border-color: #3a424e; color: #9aa4b2; font-weight: 400; }
 .userbox.optional button, .userbox.optional .left { display: none; }
+/* Kleiner Button "Barcode von Hand eingeben" ganz rechts in der Kopfzeile */
+.hdrbtn { width: 5.4vh; height: 5.4vh; padding: 0; align-self: center; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: #262c35; border: 1px solid #3a424e; border-radius: .8vh; color: #c9d1db; }
+.hdrbtn svg { width: 3.4vh; height: 3.4vh; }
+.hdrbtn:active { background: #2d5aa8; }
 /* ---------- Banner: Farbe je nach letztem Ereignis ---------- */
 .banner { padding: 1.6vh 2vw; font-size: 3.4vh; font-weight: 600; transition: background .3s; }
 .banner.idle { background: #1b2028; color: #9aa4b2; font-weight: 400; font-size: 2.6vh; }
@@ -97,6 +103,54 @@ tr.new td { animation: flash 2.5s ease-out; }
 .tag.cached { background: #6b5a1d; }
 tr.unknown td.name { color: #ff8a80; }
 .empty { text-align: center; color: #5f6876; font-size: 4vh; margin-top: 18vh; display: none; }
+/* ---------- Notiz zu einem Artikel ----------
+ * Unter dem Artikelnamen (kleiner, gelblich) und in der aufgeklappten Zeile
+ * als Feld zum Antippen (tr.detail, erzeugt von render()/noteEditor()). */
+.note { font-size: 2.3vh; color: #e8c46a; font-style: italic; margin-top: .3vh; white-space: normal; }
+.note::before { content: "Notiz: "; font-style: normal; color: #9aa4b2; }
+tr.detail td { background: #1d2530; padding: .4vh .6vw 1.4vh; border-bottom: 1px solid #2b323d; }
+.notebox { display: flex; align-items: center; gap: 1vw; }
+.notelbl { color: #9aa4b2; font-size: 2.2vh; }
+.notefield { flex: 1; min-height: 5.6vh; padding: 1vh 1vw; font-size: 2.8vh; line-height: 1.3;
+  background: #111418; border: 2px dashed #3a424e; border-radius: .8vh; cursor: text;
+  overflow-wrap: anywhere; }
+.notefield .ph, .mfield .ph { color: #6b7380; font-style: italic; }
+.notebox.editing .notefield { border: 2px solid #3d7be0; }
+.notedel { font-size: 2vh; color: #fff; background: #3a424e; border: 0; border-radius: 99px;
+  padding: 1.1vh 1.2vw; cursor: pointer; }
+.caret { display: inline-block; width: .2vw; min-width: 2px; height: 1.1em; margin-left: 1px;
+  background: #e8eaed; vertical-align: text-bottom; animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+
+/* ---------- Fenster "Barcode von Hand eingeben" ---------- */
+#manual { position: fixed; inset: 0; z-index: 900; background: rgba(0, 0, 0, .6);
+  display: flex; justify-content: center; align-items: flex-start; padding-top: 7vh; }
+.mbox { width: 62vw; background: #1b2028; border: 1px solid #3a424e; border-radius: 1.2vh; padding: 2.6vh 2.4vw; }
+.mtitle { font-size: 3.2vh; font-weight: 600; margin-bottom: 1.6vh; }
+.mfield { min-height: 8vh; padding: 1.6vh 1.2vw; font-size: 4.2vh; font-family: "DejaVu Sans Mono", monospace;
+  background: #111418; border: 2px solid #3d7be0; border-radius: .8vh; overflow-wrap: anywhere; }
+.mhint { font-size: 2.1vh; color: #9aa4b2; margin-top: 1.4vh; }
+
+/* ---------- Bildschirmtastatur (keyboard.js) ----------
+ * Unten über die ganze Breite, 40 % der Höhe. Solange sie offen ist
+ * (body.osk-open), wird die Liste kürzer, damit das Notizfeld sichtbar bleibt. */
+#osk { position: fixed; left: 0; right: 0; bottom: 0; height: 40vh; z-index: 950;
+  display: flex; flex-direction: column; gap: .7vh; padding: 1vh .8vw 1.2vh;
+  background: #0b0e12; border-top: 2px solid #2b323d; touch-action: none; }
+#osk .row { flex: 1; display: flex; gap: .5vw; }
+#osk .key { flex: 1 1 0; min-width: 0; font: inherit; font-size: 3.3vh; color: #f1f3f5; background: #2a313c;
+  border: 0; border-radius: .9vh; cursor: pointer; box-shadow: 0 .3vh 0 #161a20; }
+#osk .key:active { background: #46505f; transform: translateY(.2vh); box-shadow: none; }
+#osk .k-space { flex-grow: 4; font-size: 2.4vh; color: #9aa4b2; }
+#osk .k-bs, #osk .k-shift { flex-grow: 1.4; }
+#osk .k-sym, #osk .k-abc, #osk .k-clear { flex-grow: 1.4; font-size: 2.4vh; background: #222831; }
+#osk .k-cancel { flex-grow: 1.8; font-size: 2.4vh; background: #5c2b2b; }
+#osk .k-enter { flex-grow: 2.4; font-size: 2.6vh; font-weight: 600; background: #1e7a3c; }
+#osk .k-shift.on { background: #2d5aa8; }
+#osk .k-shift.caps { background: #3d7be0; text-decoration: underline; }
+body.osk-open main { height: calc(100% - 17.4vh - 40vh); }
+body.osk-open footer { visibility: hidden; }
+
 /* ---------- Display-Standby: schwarz, Scan oder Berührung weckt auf ---------- */
 #standby { position: fixed; inset: 0; background: #000; z-index: 1000; cursor: none; }
 

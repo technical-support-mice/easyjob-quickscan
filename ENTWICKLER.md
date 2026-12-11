@@ -55,6 +55,7 @@ Ablauf eines Scans:
 | `app/code128.py` | Code-128-Erzeuger (Zeichensätze B und C) und SVG-Ausgabe | – |
 | `app/badges.py` | Druckseite für Benutzer-Ausweise und den Barcode „Liste leeren“ (Scheckkartenformat, 10 pro A4-Seite) | Aussehen der Ausweise |
 | `app/static/index.html`, `app.js`, `style.css` | Vollbild-Anzeige | Aussehen, Töne, Banner |
+| `app/static/keyboard.js` | Bildschirmtastatur (`OSK.open/close/isOpen`), deutsches Layout | weitere Tasten, anderes Layout |
 | `app/static/admin.html`, `admin.js`, `admin.css` | Admin-Bereich | neue Formularfelder |
 | `install.sh` | Installation und Update (Pakete, Dienst, Samba, Kiosk) | neue Pakete, neue Dateien auf dem Pi |
 | `config.example.env` | Vorlage und Beschreibung aller Optionen | jede neue Option hier eintragen |
@@ -118,6 +119,7 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 | POST | `/api/scan` | `{"barcode": "…"}`, Ergebnis `added`, `removed`, `ignored`, `cleared`, `login`, `logout` oder `rejected` | nur vom Pi selbst* |
 | POST | `/api/clear` | Liste leeren | nur vom Pi selbst* |
 | POST | `/api/user/logout` | angemeldeten Benutzer abmelden („Abmelden“ auf der Anzeige) | nur vom Pi selbst* |
+| POST | `/api/note` | `{"barcode": "…", "note": "…"}` Notiz setzen, leer = löschen; 404, wenn nicht auf der Liste | nur vom Pi selbst* |
 | GET | `/api/admin/session` | angemeldet? Admin eingerichtet? | – |
 | POST | `/api/admin/login` | `{"password": "…"}`, setzt Cookie `qs_admin` | – |
 | POST | `/api/admin/logout` | abmelden | Sitzung |
@@ -133,7 +135,7 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 
 \* außer `ALLOW_REMOTE_SCAN=1`. Alle POSTs müssen `Content-Type: application/json` haben (Schutz gegen CSRF). Das Cookie ist `HttpOnly` und `SameSite=Strict` und gilt 8 Stunden (`SESSION_HOURS`).
 
-Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `standby_min`, `activity` (zählt jeden Scan, weckt die Anzeige), `user` (`name`, `remaining_s`, `timeout_s` oder `null`), `require_user`, `users_active`, `items[]` (`barcode`, `name`, `status`, `scanned_at`, `user`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type` = `added`, `removed`, `cleared`, `login`, `logout`, `timeout` oder `need_user`; `barcode`, `name`, `user`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`.
+Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `standby_min`, `activity` (zählt jeden Scan, weckt die Anzeige), `user` (`name`, `remaining_s`, `timeout_s` oder `null`), `require_user`, `users_active`, `items[]` (`barcode`, `name`, `status`, `scanned_at`, `user`, `note`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type` = `added`, `removed`, `cleared`, `login`, `logout`, `timeout` oder `need_user`; `barcode`, `name`, `user`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`.
 
 ---
 
@@ -143,9 +145,9 @@ Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `stand
 
 | Tabelle | Spalten | Zweck |
 |---|---|---|
-| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user` | aktuelle Liste; `user` = Name des angemeldeten Benutzers |
+| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user`, `note` | aktuelle Liste; `user` = Name des angemeldeten Benutzers, `note` = Notiz |
 | `cache` | `barcode` (PK), `name`, `updated_at` | Artikelnamen, damit es auch offline Namen gibt |
-| `log` | `id`, `ts`, `action`, `barcode`, `name`, `user` | jede Aktion (rein, raus, geleert, korrigiert, angemeldet, abgemeldet, abgelehnt, Benutzer angelegt/gelöscht) |
+| `log` | `id`, `ts`, `action`, `barcode`, `name`, `user`, `note` | jede Aktion (rein, raus, geleert, korrigiert, angemeldet, abgemeldet, abgelehnt, notiz, Benutzer angelegt/gelöscht); bei „raus“ steht die letzte Notiz mit drin |
 | `users` | `id` (PK), `name`, `barcode` (eindeutig, Groß-/Kleinschreibung egal), `created` | Benutzer mit Ausweis-Barcode |
 | `meta` | `key` (PK), `value` | interne Versionen, z. B. `cache_version` |
 
@@ -257,6 +259,14 @@ Benutzer stehen in der Tabelle `users` (nicht in `settings.json`). Angelegt werd
 Die Liste (`<main id="main">`) scrollt senkrecht (`overflow-y: auto`, `touch-action: pan-y`); überall sonst bleiben Gesten gesperrt. Ein Wisch löst keinen Klick aus, öffnet also keinen QR-Code. Bei jedem neuen Ereignis (`handleEvent`) und nach 60 s ohne Berührung (`SCROLL_BACK_S`) springt die Liste nach oben, wo die neuesten Einträge stehen. Die Spaltenüberschriften sind `position: sticky`.
 
 Standby: `tickIdle()` blendet nach `standby_min` Minuten (Admin-Bereich bzw. `DISPLAY_STANDBY_MIN`, Standard 10, 0 = nie) ohne Aktivität die schwarze Fläche `#standby` über alles. Aktivität sind Berührung/Klick (`pointerdown`), Taste, Mausrad, Mausbewegung über 12 px und jeder Scan: Der Server zählt in `scan()` `activity` hoch (auch bei Doppel-Lesungen und abgelehnten Scans), die Anzeige vergleicht den Wert bei jedem Abruf. Die weckende Berührung wird in der Capture-Phase abgefangen, und Klicks der nächsten 700 ms (`swallowUntil`) werden verworfen, damit sie keinen QR-Code öffnet und nicht „Abmelden“ drückt. Der Bildschirm wird dabei nur schwarz, die Hintergrundbeleuchtung des Monitors bleibt an (kein echtes Abschalten über HDMI).
+
+### Bildschirmtastatur, Notizen, Eingabe von Hand
+
+`keyboard.js` stellt das Objekt `OSK` bereit (eigene Datei, vor `app.js` geladen). Die Tastatur hält den Text selbst und meldet jede Änderung über `onChange`; das sichtbare Feld zeichnet `app.js` (`fieldHtml()`, mit blinkendem Strich). Es gibt keinen Cursor zum Verschieben, getippt wird immer am Ende. Tasten einer echten Tastatur werden absichtlich nicht übernommen, weil der Scanner ebenfalls eine Tastatur ist (im Modus `browser` laufen Scans während der Eingabe normal weiter). Solange die Tastatur offen ist, hat `body` die Klasse `osk-open`: Die Liste wird um die Tastaturhöhe (40vh) kürzer, damit das Notizfeld sichtbar bleibt, und ein neuer Scan klappt die Zeile nicht zu (`handleEvent`).
+
+Notiz: `render()` hängt unter die aufgeklappte Zeile eine Zeile `tr.detail` mit `noteEditor()`. Antippen von `#noteField` startet `startNoteEdit()` (der 30-s-Timer des QR-Codes pausiert), „Speichern“ ruft `saveNote()` → `POST /api/note` → `Quickscan.set_note()` (Leerraum zusammengefasst, Steuerzeichen entfernt, höchstens `NOTE_MAX` = 200 Zeichen) → `Store.set_note()`. Der Entwurf steht in `noteDraft`, deshalb übersteht er jedes Neuzeichnen. Display-Standby, Zuklappen und das Antippen einer anderen Zeile verwerfen einen nicht gespeicherten Entwurf.
+
+Eingabe von Hand: Button `#manualBtn` → `openManual()` zeigt `#manual` und die Tastatur; „Übernehmen“ ruft `sendScan()` auf, also denselben Weg wie ein Scan im Browser-Modus (`POST /api/scan`). Tippen auf den abgedunkelten Hintergrund oder Escape bricht ab.
 
 ### Aussehen der Anzeige
 

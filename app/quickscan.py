@@ -46,7 +46,7 @@ import badges
 import qr
 from easyjob import EasyjobClient, OK, UNKNOWN, check_connection
 from settings import Settings
-from store import Store
+from store import NOTE_MAX, Store
 
 log = logging.getLogger("quickscan")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -319,6 +319,20 @@ class Quickscan:
         """Anmeldung abgelaufen? Dann abmelden. Aufrufer hält self.lock."""
         if self.user and time.time() >= self.user["expires"]:
             self._logout("abgemeldet (Zeit abgelaufen)", "timeout")
+
+    def set_note(self, barcode, note):
+        """Notiz zu einem Listeneintrag (POST /api/note). Zeilenumbrüche und
+        Steuerzeichen werden zu Leerzeichen, Länge höchstens NOTE_MAX.
+        Rückgabe (HTTP-Status, Antwort)."""
+        text = " ".join("".join(c if c.isprintable() else " " for c in str(note or "")).split())
+        text = text[:NOTE_MAX]
+        with self.lock:
+            self.activity += 1
+            self._expire_user()
+            user = self.user["name"] if self.user else None
+            if not self.store.set_note(str(barcode or ""), text, user):
+                return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
+        return 200, {"ok": True, "note": text}
 
     def user_logout(self):
         """„Abmelden“ auf der Anzeige angetippt (POST /api/user/logout)."""
@@ -695,6 +709,7 @@ class Quickscan:
 #   POST /api/scan              {"barcode": "..."}  – nur vom Pi selbst*
 #   POST /api/clear             Liste leeren        – nur vom Pi selbst*
 #   POST /api/user/logout       Benutzer abmelden   – nur vom Pi selbst*
+#   POST /api/note              {"barcode","note"} Notiz setzen – nur vom Pi selbst*
 #   GET  /api/admin/session     angemeldet?
 #   POST /api/admin/login       {"password": "..."} -> Cookie qs_admin
 #   POST /api/admin/logout
@@ -815,6 +830,8 @@ def make_handler(app):
                 return self._send(200, {"result": "cleared"})
             if path == "/api/user/logout":
                 return self._send(200, {"ok": app.user_logout()})
+            if path == "/api/note":
+                return self._send(*app.set_note(data.get("barcode"), data.get("note")))
             self._send(404, {"error": "not found"})
 
         def _admin_post(self, path, data):

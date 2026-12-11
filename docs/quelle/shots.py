@@ -76,7 +76,20 @@ with sync_playwright() as p:
     # Touchscreen: Artikel antippen -> QR-Code rechts im Feld "Barcode" der Zeile
     pg.click("tr[data-code='BT@si658'] td.name"); pg.wait_for_selector("tr.open img.rowqr"); pg.wait_for_timeout(800)
     pg.evaluate(CLOCK % "08:16"); pg.screenshot(path="anzeige-qr.png")
+    # Notiz: Feld antippen, auf der Bildschirmtastatur tippen, fotografieren, speichern
+    def keys(seq):
+        for k in seq:
+            pg.click(f'#osk button[data-k="{k}"]'); pg.wait_for_timeout(30)
+    pg.click("#noteField"); pg.wait_for_timeout(300)
+    keys(["a","n","space","⇧","h","a","l","l","e","space","3","space","v","e","r","l","i","e","h","e","n"])
+    pg.wait_for_timeout(300); pg.evaluate(CLOCK % "08:16"); pg.screenshot(path="anzeige-notiz.png")
+    keys(["enter"]); pg.wait_for_timeout(1200)
     pg.click("tr[data-code='BT@si658'] td.name"); pg.wait_for_timeout(300)
+    # Barcode von Hand eingeben (nur fotografieren, dann abbrechen)
+    pg.click("#manualBtn"); pg.wait_for_timeout(300)
+    keys(["⇧","a","⇧","r","⇧","t","-","7","7"])
+    pg.wait_for_timeout(300); pg.evaluate(CLOCK % "08:16"); pg.screenshot(path="anzeige-eingabe.png")
+    keys(["cancel"]); pg.wait_for_timeout(300)
     # Benutzer abmelden -> Anzeige fordert zur Anmeldung auf (nur oberer Teil)
     post("/api/user/logout", {}); pg.wait_for_timeout(5500)   # Banner "Abgemeldet" läuft nach 4 s ab
     pg.evaluate(CLOCK % "08:17")

@@ -33,13 +33,15 @@ class MigrationTest(unittest.TestCase):
 
         st = Store(data, share)
         self.assertEqual(st.items(), [dict(barcode="4001", name="Mikrofon", status="ok",
-                                           scanned_at="2026-12-08 09:00:00", user="")])
+                                           scanned_at="2026-12-08 09:00:00", user="", note="")])
         st.add("4002", "Kabel", "ok", "Eva")
         with open(os.path.join(share, "protokoll.csv"), encoding="utf-8-sig") as f:
             rows = list(csv.reader(f, delimiter=";"))
-        self.assertEqual(rows[0], ["Zeitpunkt", "Aktion", "Barcode", "Artikel", "Benutzer"])
+        self.assertEqual(rows[0], ["Zeitpunkt", "Aktion", "Barcode", "Artikel", "Benutzer", "Notiz"])
         self.assertEqual(rows[1][1:], ["rein", "4001", "Mikrofon"])     # alte Zeile bleibt
-        self.assertEqual(rows[2][1:], ["rein", "4002", "Kabel", "Eva"])
+        self.assertEqual(rows[2][1:], ["rein", "4002", "Kabel", "Eva", ""])
+        self.assertTrue(st.set_note("4002", "Regal 3", "Eva"))
+        self.assertEqual([i["note"] for i in st.items() if i["barcode"] == "4002"], ["Regal 3"])
         # zweiter Start: nichts doppelt
         Store(data, share)
         with open(os.path.join(share, "protokoll.csv"), encoding="utf-8-sig") as f:

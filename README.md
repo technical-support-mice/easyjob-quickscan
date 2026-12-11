@@ -14,7 +14,7 @@ Ein Raspberry Pi mit USB-Barcodescanner und Bildschirm. Artikel scannen, und sie
 |---|---|
 | Raspberry Pi 4 oder 5 (ab 2 GB) | mit **Raspberry Pi OS** (mit Desktop oder Lite), Bookworm oder neuer |
 | USB-Barcodescanner | arbeitet als Tastatur (HID). Ein Enter nach dem Code ist nicht nötig: Ohne Enter gilt der Code nach einer kurzen Pause als vollständig |
-| Bildschirm per HDMI | optional als **Touchscreen** (USB-Touch): Antippen eines Artikels zeigt seinen QR-Code, lange Listen lassen sich per Wischen scrollen |
+| Bildschirm per HDMI | optional als **Touchscreen** (USB-Touch): Antippen eines Artikels zeigt seinen QR-Code und ein Notizfeld, Barcodes lassen sich von Hand eintippen (Bildschirmtastatur), lange Listen per Wischen scrollen |
 | Netzwerk zum easyjob-Server | WebApi-Port, Standard **8008** |
 | easyjob-Benutzer für die WebApi | **eigenen Benutzer mit reinen Leserechten** anlegen, z. B. `quickscan` |
 
@@ -88,6 +88,14 @@ Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es 
 | **Benutzer-Ausweis** scannen | Benutzer ist angemeldet (oben rechts mit Restzeit), die folgenden Artikel bekommen seinen Namen |
 | eigenen Ausweis erneut scannen oder oben „Abmelden“ antippen | Benutzer ist abgemeldet |
 | Artikel scannen, ohne angemeldet zu sein (wenn Anmeldung Pflicht) | rot „Nicht angemeldet“, tiefer Ton, **nichts wird gebucht** |
+| Tastatur-Button oben rechts antippen | **Barcode von Hand eingeben**, „Übernehmen“ wirkt wie ein Scan |
+| Artikel antippen, dann ins Feld „Notiz“ tippen | **Notiz** schreiben, „Speichern“ – sie steht danach unter dem Artikel |
+
+**Bildschirmtastatur:** Für die Eingabe von Hand und die Notizen bringt die Anzeige eine eigene Tastatur mit (deutsches Layout mit Umlauten). ⇧ schreibt den nächsten Buchstaben groß, zweimal schnell ⇧ ist die Feststelltaste, „?123“ schaltet auf Ziffern und Sonderzeichen. „Leeren“ löscht den ganzen Text, „Abbrechen“ schließt ohne zu speichern. Eine angeschlossene echte Tastatur tippt bewusst nicht in diese Felder, weil der Barcode-Scanner auch eine Tastatur ist und sonst in die Notiz schreiben würde.
+
+**Notizen:** Tippt man einen Artikel an, erscheint unter der Zeile neben dem QR-Code ein Feld „Notiz“ (z. B. „an Halle 3 verliehen“). Antippen öffnet die Tastatur, „Speichern“ speichert, „Notiz löschen“ entfernt sie. Die Notiz steht kleiner unter dem Artikelnamen, in der CSV-Liste (Spalte „Notiz“), im Archiv und im Protokoll. Wird der Artikel ausgetragen, steht die Notiz noch in der Zeile „raus“ des Protokolls. Höchstens 200 Zeichen.
+
+**Barcode von Hand eingeben:** Der kleine Tastatur-Button ganz rechts oben öffnet ein Eingabefeld, z. B. für ein unlesbares Etikett. „Übernehmen“ verarbeitet den Code genau wie einen Scan: 1× rein, 2× raus, und mit Benutzer-Anmeldung nur, wenn jemand angemeldet ist.
 
 **Benutzer-Anmeldung:** Sobald im Admin-Bereich Benutzer angelegt sind, meldet man sich vor dem Scannen mit seinem **Benutzer-Ausweis** an. Oben rechts steht dann der Name und die Zeit bis zur automatischen Abmeldung („noch 1:45“). Jeder Scan setzt diese Zeit neu; nach der eingestellten Zeit ohne Scan (Standard 2 Minuten) ist man abgemeldet und muss den Ausweis erneut scannen. Ein anderer Ausweis wechselt direkt den Benutzer. In der Liste und in der CSV-Datei steht bei jedem Eintrag, wer ihn gescannt hat.
 
@@ -111,8 +119,8 @@ Im Windows-Explorer `\\<IP-des-Pi>\quickscan` öffnen, am Mac `smb://<IP-des-Pi>
 
 | Datei | Inhalt |
 |---|---|
-| `quickscan_liste.csv` | **aktuelle Liste**: `Barcode;Artikel;Gescannt_am;Status;Benutzer` |
-| `protokoll.csv` | jeder Scan mit Zeit, Aktion und Benutzer (rein/raus/geleert/angemeldet/abgemeldet/abgelehnt) |
+| `quickscan_liste.csv` | **aktuelle Liste**: `Barcode;Artikel;Gescannt_am;Status;Benutzer;Notiz` |
+| `protokoll.csv` | jeder Scan mit Zeit, Aktion, Benutzer und Notiz (rein/raus/geleert/angemeldet/abgemeldet/abgelehnt/notiz) |
 | `archiv/liste_JJJJ-MM-TT_HHMMSS.csv` | Stand der Liste bei jedem Leeren |
 
 Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich in Excel direkt richtig.
@@ -179,6 +187,7 @@ app/scanner_evdev.py   Scanner direkt lesen (alle Tastatur-Geräte, Handeingabe-
 app/qr.py              QR-Code-Erzeugung (nur Standardbibliothek) für das Antippen am Touchscreen
 app/code128.py         Strichcode-Erzeugung (Code 128) für die Benutzer-Ausweise
 app/badges.py          Druckseite für Benutzer-Ausweise und den Barcode „Liste leeren“
+app/static/keyboard.js Bildschirmtastatur (Eingabe von Hand, Notizen)
 app/static/            Vollbild-Anzeige
 install.sh             Installation inkl. Dienst, Samba, Kiosk (cage oder Desktop)
 systemd/               Dienste (quickscan, quickscan-kiosk für Lite)
