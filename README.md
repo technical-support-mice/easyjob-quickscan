@@ -64,6 +64,7 @@ Das Skript fragt nach
 
 Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und mit dem Admin-Passwort anmelden. Dort kann man:
 
+* unter **Liste** vom PC aus **Barcodes eintragen** und **Notizen schreiben** (siehe „Liste am PC bearbeiten“ unten),
 * **easyjob-Zugang** (Adresse, Benutzer, Passwort) eintragen und ändern. Die Änderung gilt sofort, ohne Neustart.
 * **Verbindung testen**, optional mit einem Test-Barcode. Die Meldung sagt klar, ob die Adresse falsch ist, easyjob nicht erreichbar ist oder Benutzer/Passwort nicht stimmen.
 * die **Überschrift** auf dem Bildschirm ändern und den **Mauszeiger** auf dem Bildschirm ein- oder ausblenden (Standard: sichtbar; wirkt sofort),
@@ -75,6 +76,17 @@ Im Browser eines PCs im selben Netz `http://<IP-des-Pi>:8080/admin` öffnen und 
 * das **Admin-Passwort ändern**.
 
 Das easyjob-Passwort wird nie angezeigt, nur „gespeichert“. Abgelegt ist es in `/var/lib/quickscan/settings.json`, nur für den Dienst lesbar. Die Verbindung zum Admin-Bereich ist unverschlüsseltes HTTP, deshalb nur im internen Netz nutzen.
+
+### Liste am PC bearbeiten (Webinterface)
+
+Ganz oben im Admin-Bereich steht die aktuelle **Liste**:
+
+* **Barcode eingeben** und Enter (oder „Übernehmen“) wirkt wie ein Scan am Pi: Steht der Code noch nicht auf der Liste, kommt er dazu (rein), sonst wird er ausgetragen (raus). Das Feld bleibt aktiv, man kann also mehrere Codes nacheinander tippen. Ein USB-Scanner am PC funktioniert hier auch.
+* **Eintragen als:** Name, der in der Spalte „Benutzer“ (Anzeige, CSV, Protokoll) steht, z. B. der eigene. Ohne Auswahl steht dort „Webinterface“. Die Auswahl merkt sich der Browser. Eine Anmeldung per Ausweis ist am PC nicht nötig; die Anmeldung am Pi bleibt davon unberührt.
+* **Notiz:** In jeder Zeile steht ein Notizfeld. Enter oder Klick daneben speichert (das Feld leuchtet kurz grün), Esc verwirft die Änderung, leeres Feld = Notiz löschen. Die Tabelle aktualisiert sich alle 2 Sekunden; was man gerade tippt, bleibt dabei erhalten.
+* **Austragen** nimmt einen Artikel von der Liste (wie ein zweiter Scan).
+
+Auch die normale Liste `http://<IP-des-Pi>:8080/` funktioniert am PC, sobald dieser Browser im Admin-Bereich angemeldet ist: Tastatur-Button oben rechts und Notizfeld gehen dann genauso wie am Touchscreen, nur dass die PC-Tastatur mittippt. Ohne Anmeldung erscheint dort stattdessen ein Hinweis mit Link zum Admin-Bereich. So kann niemand im Netz ohne Passwort etwas auf die Liste setzen.
 
 ## Bedienung
 
@@ -136,7 +148,7 @@ Die easyjob-Zugangsdaten und die Überschrift stellt man am einfachsten im Admin
 * `DISPLAY_STANDBY_MIN` – Bildschirm schwarz nach so vielen Minuten ohne Aktivität (Standard 10, 0 = nie)
 * `REQUIRE_USER` – `1` (Standard): Anmeldung per Benutzer-Ausweis ist Pflicht, sobald Benutzer angelegt sind; `0` = freiwillig
 * `USER_TIMEOUT_MIN` – automatische Abmeldung nach so vielen Minuten ohne Scan (Standard 2)
-* `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar, aber nur zum Ansehen. Scannen und Leeren geht nur am Pi selbst, außer man setzt `ALLOW_REMOTE_SCAN=1`. `127.0.0.1` heißt: nur am Pi.
+* `BIND` – Standard `0.0.0.0`: die Liste ist auch von anderen PCs unter `http://<IP-des-Pi>:8080` sichtbar. Barcodes eintragen und Notizen schreiben geht dort nur mit Admin-Anmeldung (siehe „Liste am PC bearbeiten“), Leeren nur im Admin-Bereich oder am Pi. `ALLOW_REMOTE_SCAN=1` erlaubt alles ohne Anmeldung (nicht empfohlen). `127.0.0.1` heißt: nur am Pi.
 * `SCANNER_MODE` – Standard `evdev`: der Dienst liest den Scanner direkt, egal welches Fenster aktiv ist. `browser` lässt den Scanner ins Browserfenster tippen. Beides lässt sich auch im Admin-Bereich umstellen.
 * `EASYJOB_VERIFY_TLS=0` – bei `https` mit selbstsigniertem Zertifikat
 

@@ -17,15 +17,17 @@
  *     „Abbrechen“ schließen die Tastatur.
  *
  * Schnittstelle (wird von app.js benutzt):
- *   OSK.open({ value, maxLength, enterLabel, onChange(text), onEnter(text), onCancel() })
+ *   OSK.open({ value, maxLength, enterLabel, physical, onChange(text), onEnter(text), onCancel() })
  *   OSK.close()      Tastatur ausblenden (ohne Rückruf)
  *   OSK.isOpen()
  *   OSK.height()     Höhe in Pixeln (damit app.js Platz schaffen kann)
  *
  * Der Text wird nur hier gehalten und über onChange gemeldet; die Anzeige
  * des Textes (Eingabefeld) macht der Aufrufer. Tastendrücke einer echten
- * Tastatur werden bewusst NICHT übernommen: Der Barcode-Scanner ist auch eine
- * Tastatur und würde sonst in das Feld tippen.
+ * Tastatur werden am Pi bewusst NICHT übernommen: Der Barcode-Scanner ist auch
+ * eine Tastatur und würde sonst in das Feld tippen. Ausnahme physical: true –
+ * die Liste läuft im Browser eines PCs (Webinterface), dort darf die echte
+ * Tastatur mittippen (Enter = übernehmen, Esc = abbrechen, ⌫ = löschen).
  *
  * Aussehen: style.css, Abschnitt "Bildschirmtastatur" (#osk).
  */
@@ -121,6 +123,22 @@ const OSK = (() => {
       }
     }
   }
+
+  // Echte Tastatur (nur mit Option physical, siehe oben). capture: vor app.js,
+  // damit dort weder der Browser-Scanner noch Esc-Schließen zusätzlich reagiert.
+  window.addEventListener("keydown", (e) => {
+    if (!opts || !opts.physical || e.metaKey) return;
+    if (e.key === "Enter") press("enter");
+    else if (e.key === "Escape") press("cancel");
+    else if (e.key === "Backspace") press("⌫");
+    else if (e.key.length === 1 && !(e.ctrlKey && !e.altKey)) {   // AltGr = Strg+Alt (z. B. @)
+      if (text.length >= (opts.maxLength || 200)) return;
+      text += e.key;
+      changed();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 
   function open(o) {
     if (!el) build();

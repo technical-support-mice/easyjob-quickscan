@@ -26,7 +26,13 @@
  *      aufgeklappten Zeile steht darunter ein Notizfeld; Antippen öffnet die
  *      Tastatur, "Speichern" schickt die Notiz an POST /api/note. Die Notiz
  *      steht dann kleiner unter dem Artikelnamen und in der CSV.
- *   8. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
+ *   8. Liste im Browser eines PCs (Webinterface): /api/state meldet "edit".
+ *      "web" (PC mit Admin-Anmeldung) -> Barcode von Hand und Notizen gehen
+ *      auch hier, die echte PC-Tastatur tippt mit, gespeichert wird unter dem
+ *      im Admin-Bereich gewählten Namen ("Eintragen als", localStorage).
+ *      "login" (PC ohne Anmeldung) -> statt der Tastatur ein Hinweis mit Link
+ *      zum Admin-Bereich (showLoginHint()). "pi" = der Pi selbst.
+ *   9. Nur im Scanner-Modus "browser": Tastatureingaben des Scanners auf der
  *      ganzen Seite einsammeln und an POST /api/scan schicken.
  *      Im Standardmodus "evdev" liest der Dienst den Scanner selbst; dann
  *      meldet /api/state browser_scanner=false und diese Datei ignoriert
@@ -46,6 +52,8 @@ const $ = (id) => document.getElementById(id);
 // knownCodes  : Barcodes der letzten Anzeige – neue Zeilen werden kurz hervorgehoben
 // browserScanner : true = diese Seite liest den Scanner (Modus "browser")
 let version = -1, knownCodes = new Set(), browserScanner = true;
+// editMode : "pi" | "web" | "login" – darf dieser Browser eintragen? (aus /api/state)
+let editMode = "pi";
 // buf/bufTimer: Zeichenpuffer für den gerade getippten Barcode
 // bannerTimer : setzt das Banner nach 4 s auf "Bereit" zurück
 let buf = "", bufTimer = null, bannerTimer = null;
@@ -96,22 +104,47 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// ---------- Webinterface (Liste im Browser eines PCs) ----------
+// Name für Eingaben vom PC: im Admin-Bereich unter "Eintragen als" gewählt und
+// im Browser gespeichert (gleicher Schlüssel wie in admin.js). id 0 = "Webinterface".
+const WEB_USER_KEY = "quickscanWebUser";
+function webUser() {
+  try {
+    const u = JSON.parse(localStorage.getItem(WEB_USER_KEY) || "null");
+    if (u && typeof u.id === "number") return u;
+  } catch (_) { /* kaputter Eintrag -> Standard */ }
+  return { id: 0, name: "Webinterface" };
+}
+
+/** Fehlermeldungen bei Eingaben vom PC (403 = nicht angemeldet, 400 = Benutzer weg). */
+function webError(r, data, text) {
+  if (r.status === 403) {
+    if (data.login) { poll(true); showLoginHint(); }
+    else showBanner("unknown", text);
+    return true;
+  }
+  if (r.status === 400 && data.error) { showBanner("unknown", data.error); return true; }
+  return false;
+}
+
 /**
  * Barcode an den Server schicken (POST /api/scan). Der Server entscheidet,
- * ob er rein- oder rausgeht. 403 = Seite läuft nicht am Pi selbst (Scannen
- * von fremden Rechnern ist gesperrt, siehe ALLOW_REMOTE_SCAN).
+ * ob er rein- oder rausgeht. 403 = Seite läuft nicht am Pi selbst und dieser
+ * Browser ist nicht im Admin-Bereich angemeldet (siehe ALLOW_REMOTE_SCAN).
  */
 async function sendScan(code) {
   try {
+    const body = { barcode: code };
+    if (editMode === "web") body.user_id = webUser().id;
     const r = await fetch("/api/scan", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ barcode: code }),
+      body: JSON.stringify(body),
     });
-    if (r.status === 403) {
-      showBanner("unknown", "Scannen geht nur direkt am Pi – hier nur Anzeige");
-      return;
+    const data = await r.json().catch(() => ({}));
+    if (webError(r, data, "Scannen geht nur direkt am Pi – hier nur Anzeige")) return;
+    if (data.result === "badge") {
+      showBanner("unknown", "Benutzer-Ausweise braucht man am PC nicht – Name im Admin-Bereich unter „Eintragen als“ wählen");
     }
-    await r.json();
     poll(true);
   } catch (err) {
     showBanner("unknown", "Server nicht erreichbar – Scan nicht gespeichert: " + code);
@@ -169,7 +202,9 @@ function render(state) {
   ej.className = "ej " + state.easyjob.replace(/ /g, "-");
   renderFooter(state);
   // Scanner-Einstellungen vom Server übernehmen
-  browserScanner = state.browser_scanner;
+  // Auf einem PC (edit "web"/"login") sitzt der Scanner nicht – Tastatur dort nie als Scanner lesen
+  editMode = state.edit || "pi";
+  browserScanner = state.browser_scanner && editMode === "pi";
   if (state.scan_end_timeout_ms !== undefined) endTimeoutMs = state.scan_end_timeout_ms;
   if (state.scan_max_gap_ms !== undefined) maxGapMs = state.scan_max_gap_ms;
 
@@ -445,11 +480,12 @@ function currentItem() {
 function startNoteEdit() {
   const it = currentItem();
   if (!it || noteEditing) return;
+  if (editMode === "login") { showLoginHint(); return; }
   noteEditing = true;
   noteDraft = it.note || "";
   clearTimeout(qrTimer);
   OSK.open({
-    value: noteDraft, maxLength: 200, enterLabel: "Speichern",
+    value: noteDraft, maxLength: 200, enterLabel: "Speichern", physical: editMode === "web",
     onChange: (t) => {
       noteDraft = t;
       const f = $("noteField");
@@ -466,18 +502,21 @@ function startNoteEdit() {
   });
 }
 
-/** Notiz speichern (leer = löschen) – POST /api/note, nur am Pi selbst erlaubt. */
+/** Notiz speichern (leer = löschen) – POST /api/note (am Pi oder PC mit Admin-Anmeldung). */
 async function saveNote(text) {
   const code = openCode;
   noteEditing = false;
   OSK.close();
   if (!code) return;
   try {
+    const body = { barcode: code, note: text };
+    if (editMode === "web") body.user_id = webUser().id;
     const r = await fetch("/api/note", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ barcode: code, note: text }),
+      body: JSON.stringify(body),
     });
-    if (r.status === 403) showBanner("unknown", "Notizen gehen nur direkt am Pi – hier nur Anzeige");
+    const data = await r.json().catch(() => ({}));
+    if (webError(r, data, "Notizen gehen nur direkt am Pi – hier nur Anzeige")) { /* Meldung kommt aus webError */ }
     else if (!r.ok) showBanner("unknown", "Notiz nicht gespeichert: Artikel ist nicht mehr auf der Liste");
   } catch (_) {
     showBanner("unknown", "Server nicht erreichbar – Notiz nicht gespeichert");
@@ -489,15 +528,42 @@ async function saveNote(text) {
 // ---------- Barcode von Hand eingeben (Button oben rechts) ----------
 // Öffnet ein Feld mit der Bildschirmtastatur. "Übernehmen" schickt den Code
 // über sendScan() – also genau wie ein Scan (rein/raus, Benutzer-Anmeldung).
+// Im Webinterface (PC) tippt die echte Tastatur mit; gespeichert wird unter webUser().
 function openManual() {
+  if (editMode === "login") { showLoginHint(); return; }
   closeQr();
+  setManualMode(false);
+  $("manualHint").textContent = "„Übernehmen“ verarbeitet den Code wie einen Scan (1× = rein, 2× = raus)." +
+    (editMode === "web" ? ` Eingetragen als „${webUser().name}“ (Auswahl im Admin-Bereich unter „Liste“).` : "");
   $("manual").hidden = false;
   OSK.open({
-    value: "", maxLength: 100, enterLabel: "Übernehmen",
+    value: "", maxLength: 100, enterLabel: "Übernehmen", physical: editMode === "web",
     onChange: (t) => { $("manualField").innerHTML = fieldHtml(t, true, ""); },
     onEnter: (t) => { closeManual(); const code = t.trim(); if (code) sendScan(code); },
     onCancel: () => closeManual(),
   });
+}
+
+/**
+ * Liste läuft auf einem PC ohne Admin-Anmeldung: statt der Tastatur erklärt
+ * das Fenster, dass Eingaben vom PC eine Anmeldung im Admin-Bereich brauchen.
+ */
+function showLoginHint() {
+  if (noteEditing) { noteEditing = false; OSK.close(); }
+  closeQr();
+  setManualMode(true);
+  $("manualHint").textContent = "Barcode von Hand und Notizen gehen von einem anderen Rechner aus nur, " +
+    "wenn dieser Browser im Admin-Bereich angemeldet ist. Danach funktionieren sie hier in der Liste " +
+    "und im Admin-Bereich unter „Liste“.";
+  $("manual").hidden = false;
+}
+
+/** Fenster umschalten: Eingabefeld (false) oder Anmelde-Hinweis mit Knöpfen (true). */
+function setManualMode(login) {
+  $("manualTitle").textContent = login ? "Eingabe am PC nur mit Admin-Anmeldung" : "Barcode von Hand eingeben";
+  $("manualField").hidden = login;
+  $("manualField").innerHTML = "";
+  $("manualBtns").hidden = !login;
 }
 
 function closeManual() {
@@ -507,6 +573,7 @@ function closeManual() {
 }
 
 $("manualBtn").addEventListener("click", openManual);
+$("manualClose").addEventListener("click", closeManual);
 // Tippen neben das Fenster (auf den abgedunkelten Hintergrund) = Abbrechen
 $("manual").addEventListener("click", (e) => { if (e.target.id === "manual") closeManual(); });
 // Langes Drücken am Touchscreen soll kein Kontextmenü öffnen

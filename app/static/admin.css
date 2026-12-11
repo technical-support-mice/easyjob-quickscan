@@ -11,7 +11,7 @@ header { display: flex; justify-content: space-between; align-items: center;
 header h1 { margin: 0; font-size: 20px; font-weight: 600; }
 header a, .link { color: #cfd6df; margin-left: 16px; font-size: 15px; }
 .link { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
-main { max-width: 760px; margin: 24px auto; padding: 0 16px; }
+main { max-width: 960px; margin: 24px auto; padding: 0 16px; }
 section { background: #fff; border-radius: 8px; padding: 20px 24px; margin-bottom: 20px;
   box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 h2 { margin: 0 0 16px; font-size: 18px; display: flex; align-items: center; gap: 10px; }
@@ -48,3 +48,20 @@ table.users td { vertical-align: middle; }
 table.users td.actions { text-align: right; white-space: nowrap; }
 table.users td.actions button { padding: 5px 10px; font-size: 13px; margin-left: 6px; }
 form.adduser { margin-top: 16px; padding-top: 12px; border-top: 1px solid #eef1f5; }
+/* Liste (Webinterface): Eingabezeile Barcode + "Eintragen als", Tabelle mit Notizfeldern */
+form.entry { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+form.entry label { margin-bottom: 0; }
+form.entry label.grow { flex: 1; min-width: 260px; }
+form.entry select { min-width: 180px; }
+form.entry input, form.entry select, form.entry button { height: 40px; }
+form.entry button { padding-top: 0; padding-bottom: 0; }
+#entryMsg { min-height: 1.2em; }
+table.items { margin-top: 10px; }
+table.items td { vertical-align: middle; }
+table.items td.nowrap { white-space: nowrap; }
+table.items .sub { font-size: 12px; color: #66717f; }
+table.items td.actions { text-align: right; white-space: nowrap; }
+table.items td.actions button { padding: 5px 10px; font-size: 13px; }
+input.noteinput { width: 100%; min-width: 180px; padding: 6px 8px; font-size: 14px;
+  border: 1px solid #c5ccd6; border-radius: 6px; transition: border-color .3s, background .3s; }
+input.noteinput.saved { border-color: #1e7a3c; background: #eefaf1; }

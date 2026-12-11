@@ -484,6 +484,76 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("const OSK", body)
 
+    def remote(self, method, path, body=None, cookie=None):
+        """Anfrage wie von einem anderen Rechner (Absender 127.0.0.2 statt 127.0.0.1);
+        liefert (Status, JSON-Antwort)."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.qs_port, timeout=5,
+                                          source_address=("127.0.0.2", 0))
+        headers = {"Content-Type": "application/json", **({"Cookie": cookie} if cookie else {})}
+        conn.request(method, path, json.dumps(body).encode() if body is not None else None, headers)
+        r = conn.getresponse()
+        data = json.loads(r.read() or b"{}")
+        conn.close()
+        return r.status, data
+
+    def test_web_entry(self):
+        """Webinterface: Barcode und Notiz vom PC nur mit Admin-Anmeldung; Name aus
+        „Eintragen als“ (sonst „Webinterface“), kein Doppel-Lesungs-Schutz, Ausweise
+        abgelehnt, Anmeldung am Pi weder nötig noch verändert."""
+        self.assertEqual(self.state()["edit"], "pi")                     # der Pi selbst
+        self.assertEqual(self.remote("GET", "/api/state")[1]["edit"], "login")
+        for path in ("/api/scan", "/api/note"):
+            code, data = self.remote("POST", path, {"barcode": "4001", "note": "x"})
+            self.assertEqual((code, data["login"]), (403, True))
+        self.assertEqual(self.remote("POST", "/api/clear", {})[0], 403)
+        self.assertEqual(self.post("/api/admin/scan", {"barcode": "4001"})[0], 401)
+        self.assertEqual(self.post("/api/admin/note", {"barcode": "4001", "note": "x"})[0], 401)
+
+        _, cookie = self.login()
+        self.assertEqual(self.remote("GET", "/api/state", cookie=cookie)[1]["edit"], "web")
+        self.assertEqual(self.remote("POST", "/api/clear", {}, cookie)[0], 403)  # bleibt am Pi
+        _, data, _ = self.post("/api/admin/users", {"name": "Eva", "barcode": "MA-1234"}, cookie)
+        eva = data["user"]["id"]
+        self.assertTrue(self.state()["require_user"])
+        self.assertIsNone(self.state()["user"])
+
+        # ohne Auswahl: "Webinterface"; trotz Pflicht-Anmeldung nicht abgelehnt
+        code, res, _ = self.post("/api/admin/scan", {"barcode": " 4001 "}, cookie)
+        self.assertEqual((code, res["result"], res["user"]), (200, "added", "Webinterface"))
+        self.assertEqual(self.state()["last_event"]["user"], "Webinterface")
+        res = self.post("/api/admin/scan", {"barcode": "4002", "user_id": eva}, cookie)[1]
+        self.assertEqual((res["result"], res["user"]), ("added", "Eva"))
+        res = self.post("/api/admin/scan", {"barcode": "4002", "user_id": eva}, cookie)[1]
+        self.assertEqual(res["result"], "removed")                       # sofort, ohne Sperrzeit
+        self.assertEqual(self.post("/api/admin/scan", {"barcode": "ma-1234"}, cookie)[1]["result"], "badge")
+        self.assertIsNone(self.state()["user"])                          # niemand am Pi angemeldet
+        self.assertEqual(self.post("/api/admin/scan", {"barcode": "4005", "user_id": 999}, cookie)[0], 400)
+        self.assertEqual(self.post("/api/admin/scan", {"barcode": "  "}, cookie)[1]["result"], "empty")
+
+        code, data, _ = self.post("/api/admin/note", {"barcode": "4001", "note": "Halle 2 ", "user_id": eva}, cookie)
+        self.assertEqual((code, data["note"]), (200, "Halle 2"))
+        self.assertEqual(self.post("/api/admin/note", {"barcode": "weg", "note": "a"}, cookie)[0], 404)
+
+        # Liste im PC-Browser mit Admin-Cookie: dieselben Regeln
+        code, res = self.remote("POST", "/api/scan", {"barcode": "4003"}, cookie)
+        self.assertEqual((code, res["result"], res["user"]), (200, "added", "Webinterface"))
+        code, res = self.remote("POST", "/api/note", {"barcode": "4003", "note": "PC", "user_id": eva}, cookie)
+        self.assertEqual(code, 200)
+
+        items = self.items_settled()
+        self.assertEqual((items["4001"]["user"], items["4001"]["note"]), ("Webinterface", "Halle 2"))
+        self.assertEqual(items["4003"]["note"], "PC")
+        self.assertNotIn("4002", items)
+        rows = {r[0]: r for r in self.csv_rows()[1:]}
+        self.assertEqual((rows["4001"][4], rows["4001"][5]), ("Webinterface", "Halle 2"))
+        log = [(r[1], r[2], r[4]) for r in self.csv_rows("protokoll.csv")[1:]]
+        for entry in (("rein", "4001", "Webinterface"), ("rein", "4002", "Eva"), ("raus", "4002", "Eva"),
+                      ("notiz", "4001", "Eva"), ("notiz", "4003", "Eva")):
+            self.assertIn(entry, log)
+
+        # am Pi selbst gilt weiter die Ausweis-Pflicht
+        self.assertEqual(self.scan("4004")["result"], "rejected")
+
     def test_standby_setting_and_activity(self):
         """Display-Standby: Standard 10 min, 0 = nie, auf 240 begrenzt; jeder Scan zählt
         state.activity hoch (auch eine ignorierte Doppel-Lesung), damit die Anzeige aufwacht."""

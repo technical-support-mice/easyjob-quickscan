@@ -7,13 +7,16 @@
  *   #login     Anmeldung mit dem Admin-Passwort
  *   #disabled  Hinweis, wenn noch kein Admin-Passwort gesetzt ist
  *   #admin     eigentliche Verwaltung:
+ *              - Liste (Webinterface): Barcode eintragen wie ein Scan, Notiz je
+ *                Artikel, Austragen, „Eintragen als“ (Name in der Spalte
+ *                Benutzer), CSV herunterladen, Liste leeren. Die Tabelle kommt
+ *                aus GET /api/state und aktualisiert sich alle 2 s.
  *              - easyjob-Zugang (URL, Benutzer, Passwort, TLS) + Verbindungstest
  *              - Titel der Anzeige, Mauszeiger, QR-Größe, Display-Standby
  *              - Benutzer: anlegen, löschen, Ausweise drucken (/admin/ausweise),
  *                Anmeldung Pflicht ja/nein, automatische Abmeldung
  *              - Scanner: Modus (evdev/browser), Tastaturlayout, erkannte
  *                Geräte und letzte Eingaben live (alle 2 s)
- *              - Liste leeren (wird vorher archiviert)
  *              - Admin-Passwort ändern
  *
  * Server-Endpunkte: /api/admin/*  (siehe Kommentarblock "HTTP-API" in
@@ -112,12 +115,145 @@ function scanResult(e) {
   return [r[0] + (e.user ? " · " + e.user : ""), r[1]];
 }
 
+// ---------- Liste (Webinterface): Barcode eintragen, Notizen ----------
+// "Eintragen als": Name, unter dem Eingaben von diesem Browser gespeichert werden.
+// Liegt im localStorage (Schlüssel wie in app.js), damit auch die Liste unter
+// "Zur Liste" auf diesem PC denselben Namen benutzt. id 0 = "Webinterface".
+const WEB_USER_KEY = "quickscanWebUser";
+function webUserId() { return Number($("entryUser").value) || 0; }
+
+$("entryUser").addEventListener("change", () => {
+  const sel = $("entryUser");
+  localStorage.setItem(WEB_USER_KEY, JSON.stringify({
+    id: webUserId(), name: sel.options[sel.selectedIndex].text }));
+});
+
+/** Auswahlfeld "Eintragen als" mit den angelegten Benutzern füllen. */
+function fillUserSelect(users) {
+  let saved = { id: 0 };
+  try { saved = JSON.parse(localStorage.getItem(WEB_USER_KEY) || "null") || saved; } catch (_) { /* Standard */ }
+  $("entryUser").innerHTML = '<option value="0">Webinterface</option>' +
+    users.map((u) => `<option value="${u.id}">${esc(u.name)}</option>`).join("");
+  const ok = users.some((u) => u.id === saved.id);
+  $("entryUser").value = ok ? String(saved.id) : "0";
+  if (!ok && saved.id) localStorage.removeItem(WEB_USER_KEY);   // Benutzer wurde gelöscht
+}
+
+// Zeitstempel "2026-12-11 14:03:22" -> "Do 11.12. 14:03"
+const WD = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+function fmtWhen(ts) {
+  const [d, t] = String(ts).split(" ");
+  const [y, m, day] = (d || "").split("-").map(Number);
+  if (!y || !t) return esc(ts);
+  const two = (n) => String(n).padStart(2, "0");
+  return `${WD[new Date(y, m - 1, day).getDay()]} ${two(day)}.${two(m)}. ${esc(t.slice(0, 5))}`;
+}
+
+/**
+ * Tabelle der Liste aktualisieren (GET /api/state, alle 2 s). Neu gezeichnet
+ * wird nur, wenn sich die Liste geändert hat. Ein Notizfeld, in dem gerade
+ * getippt wird, behält Text, Fokus und Cursorposition.
+ */
+let itemsVersion = null, rendering = false;
+async function loadItems(force) {
+  if ($("admin").hidden) return;
+  let st;
+  try { st = await (await fetch("/api/state", { cache: "no-store" })).json(); } catch (_) { return; }
+  $("count").textContent = st.count;
+  if (!force && st.version === itemsVersion) return;
+  itemsVersion = st.version;
+  // ungespeicherte Notizen und Fokus merken
+  const drafts = {};
+  document.querySelectorAll("#itemList input.noteinput").forEach((i) => {
+    if (i.value !== i.dataset.orig) drafts[i.dataset.code] = i.value;
+  });
+  const act = document.activeElement;
+  const focus = act && act.classList.contains("noteinput")
+    ? { code: act.dataset.code, pos: act.selectionStart } : null;
+  rendering = true;   // Entfernen des fokussierten Felds soll nicht "speichern" auslösen
+  $("itemList").innerHTML = st.items.length ? st.items.map((it) => {
+    const name = it.name || (it.status === "unknown" ? "Unbekannter Barcode" : "Name wird geladen …");
+    return `<tr>
+      <td class="nowrap">${fmtWhen(it.scanned_at)}</td>
+      <td>${esc(name)}<div class="code sub">${esc(it.barcode)}</div></td>
+      <td>${esc(it.user)}</td>
+      <td><input class="noteinput" maxlength="200" placeholder="Notiz …" data-code="${esc(it.barcode)}"
+        data-orig="${esc(it.note)}" value="${esc(it.note)}"></td>
+      <td class="actions"><button type="button" class="secondary" data-out="${esc(it.barcode)}">Austragen</button></td></tr>`;
+  }).join("") : '<tr><td colspan="5">Liste ist leer</td></tr>';
+  document.querySelectorAll("#itemList input.noteinput").forEach((i) => {
+    if (i.dataset.code in drafts) i.value = drafts[i.dataset.code];
+    if (focus && i.dataset.code === focus.code) { i.focus(); i.setSelectionRange(focus.pos, focus.pos); }
+  });
+  rendering = false;
+}
+
+/** Barcode wie einen Scan verarbeiten (POST /api/admin/scan). */
+async function webScan(code) {
+  const r = await api("/api/admin/scan", { barcode: code, user_id: webUserId() });
+  if (!r.ok) return msg("entryMsg", r.data.error || "Fehler", false);
+  const d = r.data, who = d.user ? " – als " + d.user : "";
+  const TEXT = {
+    added: () => ["Rein: " + (d.name || d.barcode + " (Name wird in easyjob gesucht)") + who, true],
+    removed: () => ["Raus: " + (d.name || d.barcode) + who, true],
+    cleared: () => ["Liste geleert und archiviert.", true],
+    badge: () => ["Das ist ein Benutzer-Ausweis. Hier ist keine Anmeldung nötig – den Namen oben unter „Eintragen als“ wählen.", false],
+    empty: () => ["Bitte einen Barcode eingeben.", false],
+  };
+  const [text, ok] = (TEXT[d.result] || (() => ["Ergebnis: " + d.result, false]))();
+  msg("entryMsg", text, ok);
+  loadItems(true);
+}
+
+$("entryForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const code = $("entryCode").value.trim();
+  if (!code) return msg("entryMsg", "Bitte einen Barcode eingeben.", false);
+  $("entryCode").value = "";
+  $("entryCode").focus();   // gleich den nächsten Code eintippen/scannen
+  webScan(code);
+});
+
+/** Notiz eines Artikels speichern (POST /api/admin/note); leer = löschen. */
+async function saveNote(input) {
+  // nichts geändert oder genau dieser Text wird gerade gespeichert (Enter + Klick daneben)
+  if (input.value === input.dataset.orig || input.value === input.dataset.saving) return;
+  input.dataset.saving = input.value;
+  const r = await api("/api/admin/note", {
+    barcode: input.dataset.code, note: input.value, user_id: webUserId() });
+  delete input.dataset.saving;
+  if (r.ok) {
+    input.dataset.orig = r.data.note;
+    input.value = r.data.note;
+    input.classList.add("saved");
+    setTimeout(() => input.classList.remove("saved"), 1500);
+  } else msg("entryMsg", r.data.error || "Notiz nicht gespeichert", false);
+  loadItems(true);
+}
+
+$("itemList").addEventListener("keydown", (e) => {
+  const i = e.target.closest("input.noteinput");
+  if (!i) return;
+  if (e.key === "Enter") { e.preventDefault(); saveNote(i); }
+  if (e.key === "Escape") { i.value = i.dataset.orig; i.blur(); }   // Änderung verwerfen
+});
+// Feld verlassen (Klick daneben, Tab) speichert ebenfalls
+$("itemList").addEventListener("focusout", (e) => {
+  const i = e.target.closest("input.noteinput");
+  if (i && !rendering) saveNote(i);
+});
+$("itemList").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-out]");
+  if (b) busy(b, () => webScan(b.dataset.out));
+});
+
 // ---------- Benutzer ----------
 /** Benutzerliste laden (GET /api/admin/users) und als Tabelle zeigen. */
 async function loadUsers() {
   const r = await api("/api/admin/users");
   if (!r.ok) return;
   const users = r.data.users;
+  fillUserSelect(users);
   $("userLoggedIn").textContent = r.data.logged_in ? "– gerade angemeldet: " + r.data.logged_in : "";
   $("userList").innerHTML = users.length ? users.map((u) => `<tr>
       <td>${esc(u.name)}</td><td class="code">${esc(u.barcode)}</td>
@@ -211,6 +347,7 @@ async function init() {
   loadSettings();
   loadUsers();
   loadScanner();
+  loadItems(true);
 }
 
 // ---------- Anmelden / Abmelden ----------
@@ -265,6 +402,7 @@ $("clearBtn").addEventListener("click", () => busy($("clearBtn"), async () => {
   if (r.ok) {
     msg("clearMsg", r.data.archive ? "Geleert, archiviert als " + r.data.archive : "Liste war schon leer.", true);
     loadSettings();
+    loadItems(true);
   } else msg("clearMsg", r.data.error || "Fehler", false);
 }));
 
@@ -277,8 +415,8 @@ $("scannerForm").addEventListener("submit", async (e) => {
   loadScanner();
 });
 
-// Scanner-Anzeige live halten (tut nichts, solange nicht angemeldet)
-setInterval(loadScanner, 2000);
+// Scanner-Anzeige und Liste live halten (tut nichts, solange nicht angemeldet)
+setInterval(() => { loadScanner(); loadItems(false); }, 2000);
 
 // ---------- Admin-Passwort ändern ----------
 $("pwForm").addEventListener("submit", async (e) => {

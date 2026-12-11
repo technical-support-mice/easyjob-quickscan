@@ -55,12 +55,17 @@
 </main>
 <!-- Fußzeile: gefüllt von renderFooter() in app.js -->
 <footer id="footer"></footer>
-<!-- Barcode von Hand eingeben: Feld oben, Bildschirmtastatur unten (app.js openManual) -->
+<!-- Barcode von Hand eingeben: Feld oben, Bildschirmtastatur unten (app.js openManual).
+     Auf einem PC ohne Admin-Anmeldung zeigt dasselbe Fenster einen Hinweis mit Link (showLoginHint). -->
 <div id="manual" hidden>
   <div class="mbox">
-    <div class="mtitle">Barcode von Hand eingeben</div>
+    <div class="mtitle" id="manualTitle">Barcode von Hand eingeben</div>
     <div class="mfield" id="manualField"></div>
-    <div class="mhint">„Übernehmen“ verarbeitet den Code wie einen Scan (1× = rein, 2× = raus).</div>
+    <div class="mhint" id="manualHint">„Übernehmen“ verarbeitet den Code wie einen Scan (1× = rein, 2× = raus).</div>
+    <div class="mbtns" id="manualBtns" hidden>
+      <a class="mbtn" href="/admin">Zum Admin-Bereich</a>
+      <button type="button" class="mbtn sec" id="manualClose">Schließen</button>
+    </div>
   </div>
 </div>
 <!-- Display-Standby: schwarz über allem; Scan oder Berührung weckt auf (app.js) -->

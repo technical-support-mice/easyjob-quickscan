@@ -312,21 +312,21 @@ sudo bash install.sh</code></pre>
   <p>Der QR-Code wird auf dem Pi selbst erzeugt, es wird kein Internet und keine Zusatzsoftware gebraucht. Zoomen mit zwei Fingern, seitliches Wischen und das Kontextmenü bei langem Drücken sind im Vollbild abgeschaltet; nur das Scrollen der Liste ist erlaubt. Ob der Touchscreen erkannt wird, zeigt die Diagnose unter „Scanner / Eingabegeräte“.</p>
 
   <h3>Notiz zu einem Artikel</h3>
-  <p>In der aufgeklappten Zeile steht unter dem Artikel das Feld <b>„Notiz“</b>, z. B. für „an Halle 3 verliehen“. Antippen öffnet die Bildschirmtastatur, <b>„Speichern“</b> speichert, <b>„Abbrechen“</b> verwirft. Die Notiz steht danach kleiner unter dem Artikelnamen und in der CSV-Liste (Spalte „Notiz“), im Archiv und im Protokoll. Mit „Notiz löschen“ wird sie entfernt. Solange getippt wird, bleibt die Zeile offen, auch wenn jemand scannt. Höchstens 200 Zeichen.</p>
+  <p>In der aufgeklappten Zeile steht unter dem Artikel das Feld <b>„Notiz“</b>, z. B. für „an Halle 3 verliehen“. Antippen öffnet die Bildschirmtastatur, <b>„Speichern“</b> speichert, <b>„Abbrechen“</b> verwirft. Die Notiz steht danach kleiner unter dem Artikelnamen und in der CSV-Liste (Spalte „Notiz“), im Archiv und im Protokoll. Mit „Notiz löschen“ wird sie entfernt. Solange getippt wird, bleibt die Zeile offen, auch wenn jemand scannt. Höchstens 200 Zeichen. Vom PC aus geht das ebenfalls, siehe Kapitel 5 „Liste am PC bearbeiten“.</p>
   <figure>
     <img src="anzeige-notiz.png" style="width:62%" alt="Notiz">
     <figcaption>Abbildung 5: Notiz schreiben. Die Liste wird kürzer, damit das Feld über der Tastatur sichtbar bleibt.</figcaption>
   </figure>
 
   <h3>Barcode von Hand eingeben</h3>
-  <p>Ist ein Etikett unlesbar, tippt man den Barcode ein: kleiner <b>Tastatur-Button ganz rechts oben</b> → Code eintippen → <b>„Übernehmen“</b>. Der Code wird genau wie ein Scan verarbeitet (1× rein, 2× raus; mit Benutzer-Anmeldung nur, wenn jemand angemeldet ist). Tippen neben das Fenster oder „Abbrechen“ schließt es.</p>
+  <p>Ist ein Etikett unlesbar, tippt man den Barcode ein: kleiner <b>Tastatur-Button ganz rechts oben</b> → Code eintippen → <b>„Übernehmen“</b>. Der Code wird genau wie ein Scan verarbeitet (1× rein, 2× raus; mit Benutzer-Anmeldung nur, wenn jemand angemeldet ist). Tippen neben das Fenster oder „Abbrechen“ schließt es. Am PC geht das im Admin-Bereich (Kapitel 5).</p>
   <figure>
     <img src="anzeige-eingabe.png" style="width:62%" alt="Eingabe von Hand">
     <figcaption>Abbildung 6: Barcode von Hand eingeben.</figcaption>
   </figure>
 
   <h3>Bildschirmtastatur</h3>
-  <p>Deutsches Layout mit Umlauten und ß. <b>⇧</b> schreibt den nächsten Buchstaben groß, zweimal schnell ⇧ ist die Feststelltaste. <b>„?123“</b> schaltet auf Ziffern und Sonderzeichen (@ # € % & …), „ABC“ zurück. <b>⌫</b> löscht das letzte Zeichen, <b>„Leeren“</b> den ganzen Text. Eine angeschlossene echte Tastatur schreibt bewusst nicht in diese Felder, weil auch der Barcode-Scanner eine Tastatur ist und sonst in die Notiz tippen würde.</p>
+  <p>Deutsches Layout mit Umlauten und ß. <b>⇧</b> schreibt den nächsten Buchstaben groß, zweimal schnell ⇧ ist die Feststelltaste. <b>„?123“</b> schaltet auf Ziffern und Sonderzeichen (@ # € % & …), „ABC“ zurück. <b>⌫</b> löscht das letzte Zeichen, <b>„Leeren“</b> den ganzen Text. Eine am Pi angeschlossene echte Tastatur schreibt bewusst nicht in diese Felder, weil auch der Barcode-Scanner eine Tastatur ist und sonst in die Notiz tippen würde. Öffnet man die Liste dagegen im Browser eines PCs (mit Admin-Anmeldung), tippt die PC-Tastatur mit: Enter übernimmt, Esc bricht ab.</p>
 
   <h3>Liste leeren</h3>
   <p>Den Barcode <code>QUICKSCAN-LEEREN</code> scannen oder im Admin-Bereich auf „Liste leeren“ klicken. Vorher wird die Liste als <code>archiv/liste_JJJJ-MM-TT_HHMMSS.csv</code> auf der Freigabe gesichert. Den Barcode druckt man im Admin-Bereich unter „Liste“ mit „Barcode ‚Liste leeren‘ drucken“ und hängt ihn am Arbeitsplatz auf.</p>
@@ -336,6 +336,21 @@ sudo bash install.sh</code></pre>
 <section class="chapter" id="s5">
   <h2><span class="num">5</span>Admin-Bereich</h2>
   <p>Im Browser eines PCs im selben Netz <code>http://&lt;IP-des-Pi&gt;:8080/admin</code> öffnen (die Adresse steht in der Fußzeile der Anzeige) und mit dem Admin-Passwort anmelden. Die Anmeldung gilt 8 Stunden.</p>
+
+  <h3>Liste am PC bearbeiten (Webinterface)</h3>
+  <p>Ganz oben steht die aktuelle Liste. Hier lassen sich vom PC aus Barcodes eintragen und Notizen schreiben, mit normaler Tastatur und Maus.</p>
+  <figure>
+    <img src="admin-liste.png" style="width:74%" alt="Admin Liste">
+    <figcaption>Abbildung 7: Liste im Admin-Bereich. Barcode eingeben, Name wählen, Notizen direkt in der Tabelle.</figcaption>
+  </figure>
+  <ul>
+    <li><b>Barcode eingeben</b> und Enter (oder „Übernehmen“) wirkt wie ein Scan am Pi: Steht der Code noch nicht auf der Liste, kommt er dazu, sonst wird er ausgetragen. Das Feld bleibt aktiv, mehrere Codes lassen sich nacheinander tippen. Ein USB-Scanner am PC funktioniert hier ebenfalls.</li>
+    <li><b>Eintragen als</b>: Name in der Spalte „Benutzer“ (Anzeige, CSV, Protokoll). Ohne Auswahl steht dort „Webinterface“. Der Browser merkt sich die Auswahl. Ein Ausweis ist am PC nicht nötig; die Anmeldung am Pi bleibt unberührt.</li>
+    <li><b>Notiz</b>: in das Feld der Zeile tippen; Enter oder ein Klick daneben speichert (das Feld leuchtet kurz grün), Esc verwirft, ein leeres Feld löscht die Notiz.</li>
+    <li><b>Austragen</b> nimmt den Artikel von der Liste, wie ein zweiter Scan.</li>
+    <li>Die Tabelle aktualisiert sich alle 2 Sekunden. Was man gerade tippt, bleibt dabei erhalten.</li>
+  </ul>
+  <p>Auch die normale Liste <code>http://&lt;IP-des-Pi&gt;:8080/</code> funktioniert am PC, sobald dieser Browser im Admin-Bereich angemeldet ist: Tastatur-Button oben rechts und Notizfeld wie am Touchscreen, die PC-Tastatur tippt mit. Ohne Anmeldung erscheint dort stattdessen ein Hinweis mit dem Knopf „Zum Admin-Bereich“.</p>
 
   <h3>easyjob-Verbindung</h3>
   <figure>
@@ -389,15 +404,15 @@ sudo bash install.sh</code></pre>
     <li><b>Erkannte Eingabegeräte</b> und <b>Letzte Eingaben</b> zeigen live, was ankommt: Zeit, Code, Gerät, Tippgeschwindigkeit in ms pro Zeichen und was mit dem Code passiert ist (rein, raus, Benutzer angemeldet, abgelehnt …). Das ist das wichtigste Werkzeug bei Scanner-Problemen.</li>
   </ul>
 
-  <h3>Liste und Admin-Passwort</h3>
+  <h3>CSV, Liste leeren und Admin-Passwort</h3>
   <ul>
-    <li><b>Liste als CSV herunterladen</b> oder <b>Liste leeren</b> (wird vorher archiviert, ein Klick genügt). <b>Barcode „Liste leeren“ drucken</b> erzeugt eine Karte mit dem Barcode <code>QUICKSCAN-LEEREN</code>.</li>
+    <li>Unter der Tabelle im Abschnitt „Liste“: <b>Liste als CSV herunterladen</b> oder <b>Liste leeren</b> (wird vorher archiviert, ein Klick genügt). <b>Barcode „Liste leeren“ drucken</b> erzeugt eine Karte mit dem Barcode <code>QUICKSCAN-LEEREN</code>.</li>
     <li><b>Admin-Passwort ändern</b>: altes und neues Passwort (mindestens 6 Zeichen) eingeben. Das neue Passwort wird nur als sicherer Hash gespeichert.</li>
   </ul>
 
   <div class="box warn">
     <b class="t">Sicherheit</b>
-    <p>Der Admin-Bereich läuft über unverschlüsseltes HTTP und ist deshalb nur für das interne Netz gedacht. Von anderen PCs aus kann man die Liste ansehen, aber nicht scannen oder leeren. Das geht nur am Pi selbst oder mit Anmeldung im Admin-Bereich.</p>
+    <p>Der Admin-Bereich läuft über unverschlüsseltes HTTP und ist deshalb nur für das interne Netz gedacht. Von anderen PCs aus kann man die Liste ohne Anmeldung nur ansehen. Barcodes eintragen und Notizen schreiben geht dort erst nach der Anmeldung im Admin-Bereich, Leeren nur im Admin-Bereich oder am Pi selbst.</p>
   </div>
 </section>
 
@@ -539,7 +554,7 @@ BT@si658;Shure ULXD4 Funkempfänger;2026-12-09 08:12:00;easyjob;Max Mustermann;a
     <tr><td><code>ADMIN_PASSWORD</code></td><td><i>vom Installer</i></td><td>Admin-Passwort, bis es im Admin-Bereich geändert wird. Danach gilt nur noch das dort gesetzte Passwort.</td></tr>
     <tr><td><code>BIND</code></td><td><code>0.0.0.0</code></td><td><code>0.0.0.0</code> = Liste auch von anderen PCs ansehbar, <code>127.0.0.1</code> = nur am Pi</td></tr>
     <tr><td><code>PORT</code></td><td><code>8080</code></td><td>Port des Webservers</td></tr>
-    <tr><td><code>ALLOW_REMOTE_SCAN</code></td><td><code>0</code></td><td><code>1</code> = Scannen und Leeren auch von anderen PCs erlauben (nicht empfohlen)</td></tr>
+    <tr><td><code>ALLOW_REMOTE_SCAN</code></td><td><code>0</code></td><td><code>1</code> = Scannen, Notizen und Leeren auch von anderen PCs ohne Anmeldung erlauben (nicht empfohlen)</td></tr>
     <tr><td colspan="3" style="background:#e4e8ee"><b>Verhalten</b></td></tr>
     <tr><td><code>DEBOUNCE_SECONDS</code></td><td><code>2</code></td><td>gleicher Code innerhalb dieser Zeit = Doppel-Lesung, wird ignoriert</td></tr>
     <tr><td><code>CACHE_MAX_AGE_HOURS</code></td><td><code>24</code></td><td>so lange wird ein Name aus dem Cache ohne Nachfrage verwendet</td></tr>
@@ -731,8 +746,8 @@ sudo bash install.sh                       # reparieren: einfach erneut ausführ
     <tr><td>GET</td><td><code>/api/state</code></td><td>Liste, LED-Status, IPs, letztes Ereignis</td></tr>
     <tr><td>GET</td><td><code>/quickscan_liste.csv</code></td><td>aktuelle Liste als CSV</td></tr>
     <tr><td>GET</td><td><code>/api/qr.svg?code=…</code></td><td>QR-Code eines Barcodes als SVG (Touchscreen)</td></tr>
-    <tr><td>POST</td><td><code>/api/scan</code>, <code>/api/clear</code>, <code>/api/user/logout</code>, <code>/api/note</code></td><td>scannen, leeren, Benutzer abmelden bzw. Notiz setzen, nur vom Pi selbst</td></tr>
-    <tr><td>GET/POST</td><td><code>/api/admin/…</code></td><td><code>session</code>, <code>login</code>, <code>logout</code>, <code>settings</code>, <code>test</code>, <code>scanner</code>, <code>password</code>, <code>clear</code>, <code>users</code>, <code>users/delete</code>. Alles außer Login braucht eine Anmeldung (Cookie, 8 h).</td></tr>
+    <tr><td>POST</td><td><code>/api/scan</code>, <code>/api/clear</code>, <code>/api/user/logout</code>, <code>/api/note</code></td><td>scannen, leeren, Benutzer abmelden bzw. Notiz setzen, nur vom Pi selbst. <code>scan</code> und <code>note</code> von einem PC auch mit Admin-Anmeldung (Webinterface).</td></tr>
+    <tr><td>GET/POST</td><td><code>/api/admin/…</code></td><td><code>session</code>, <code>login</code>, <code>logout</code>, <code>settings</code>, <code>test</code>, <code>scanner</code>, <code>password</code>, <code>clear</code>, <code>users</code>, <code>users/delete</code>, <code>scan</code>, <code>note</code>. Alles außer Login braucht eine Anmeldung (Cookie, 8 h).</td></tr>
     <tr><td>GET</td><td><code>/admin/ausweise</code></td><td>Druckseite für Ausweise (<code>?ids=…</code>, <code>?clear=1</code>), nur mit Anmeldung</td></tr>
   </table>
   <p class="small">Alle POST-Anfragen müssen JSON senden (Schutz gegen Anfragen von fremden Webseiten).</p>

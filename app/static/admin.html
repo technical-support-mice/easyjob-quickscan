@@ -43,6 +43,33 @@
 
   <!-- Verwaltung (nur nach Anmeldung sichtbar) -->
   <div id="admin" hidden>
+    <!-- Liste: Barcode eintragen, Notizen, CSV, leeren
+         ->  POST /api/admin/scan, /api/admin/note, /api/admin/clear; Liste aus GET /api/state -->
+    <section id="listSection">
+      <h2>Liste <span class="pill"><b id="count">0</b> Artikel</span></h2>
+      <form id="entryForm" class="entry">
+        <label class="grow">Barcode eingeben
+          <input id="entryCode" maxlength="100" autocomplete="off" placeholder="Barcode tippen oder mit einem Scanner am PC scannen">
+        </label>
+        <label>Eintragen als
+          <select id="entryUser"><option value="0">Webinterface</option></select>
+        </label>
+        <button type="submit">Übernehmen</button>
+      </form>
+      <small>Wie ein Scan am Pi: Steht der Barcode noch nicht auf der Liste, kommt er dazu (rein), sonst wird er ausgetragen (raus).
+        „Eintragen als“ ist der Name in der Spalte Benutzer und gilt für diesen Browser – auch für die Liste unter „Zur Liste“.</small>
+      <div id="entryMsg" class="msg"></div>
+      <table class="scans items"><thead><tr><th>Datum / Zeit</th><th>Artikel</th><th>Benutzer</th><th>Notiz (Enter = speichern)</th><th></th></tr></thead>
+        <tbody id="itemList"><tr><td colspan="5">Liste ist leer</td></tr></tbody></table>
+      <p class="small">Die Datei liegt auf der Freigabe <code>\\&lt;Pi&gt;\quickscan</code>.</p>
+      <div class="buttons">
+        <a class="button secondary" href="/quickscan_liste.csv" download>Liste als CSV herunterladen</a>
+        <button type="button" id="printClear" class="secondary">Barcode „Liste leeren“ drucken</button>
+        <button type="button" id="clearBtn" class="danger">Liste leeren (wird archiviert)</button>
+      </div>
+      <div id="clearMsg" class="msg"></div>
+    </section>
+
     <!-- easyjob-Zugang + Anzeige-Titel  ->  POST /api/admin/settings, /api/admin/test -->
     <section>
       <h2>easyjob-Verbindung <span id="ejStatus" class="pill"></span></h2>
@@ -143,18 +170,6 @@
       <h3>Letzte Eingaben <small style="display:inline">(aktualisiert sich automatisch)</small></h3>
       <table class="scans"><thead><tr><th>Zeit</th><th>Code</th><th>Gerät</th><th>ms/Zeichen</th><th>Ergebnis</th></tr></thead>
         <tbody id="scanRecent"><tr><td colspan="5">noch keine</td></tr></tbody></table>
-    </section>
-
-    <!-- Liste herunterladen / leeren  ->  POST /api/admin/clear -->
-    <section>
-      <h2>Liste</h2>
-      <p>Aktuell <b id="count">0</b> Artikel auf der Liste. Die Datei liegt auf der Freigabe <code>\\&lt;Pi&gt;\quickscan</code>.</p>
-      <div class="buttons">
-        <a class="button secondary" href="/quickscan_liste.csv" download>Liste als CSV herunterladen</a>
-        <button type="button" id="printClear" class="secondary">Barcode „Liste leeren“ drucken</button>
-        <button type="button" id="clearBtn" class="danger">Liste leeren (wird archiviert)</button>
-      </div>
-      <div id="clearMsg" class="msg"></div>
     </section>
 
     <!-- Admin-Passwort  ->  POST /api/admin/password (gespeichert als Hash) -->

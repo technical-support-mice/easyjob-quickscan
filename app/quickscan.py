@@ -52,6 +52,7 @@ log = logging.getLogger("quickscan")
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")        # Weboberfläche (HTML/JS/CSS)
 SESSION_HOURS = 8                            # Gültigkeit einer Admin-Anmeldung
+WEB_USER = "Webinterface"                    # Benutzername für PC-Eingaben ohne Auswahl
 
 
 # =============================================================================
@@ -191,7 +192,7 @@ class Quickscan:
                           s.get("easyjob_password"), truthy(s.get("easyjob_verify_tls")))
 
     # ---- Scannen --------------------------------------------------------------
-    def scan(self, raw):
+    def scan(self, raw, web_user=None):
         """Einen gescannten Code verarbeiten (Einstiegspunkt für alle Scan-Quellen).
 
         Ablauf: Doppel-Lesung? -> ignorieren. Benutzer-Ausweis? -> an-/abmelden.
@@ -199,34 +200,46 @@ class Quickscan:
         niemand angemeldet? -> ablehnen. Schon auf der Liste? -> entfernen. Sonst
         hinzufügen und den Namen im Hintergrund aus easyjob holen (oder frisch
         aus dem Cache nehmen). Jeder Eintrag merkt sich den angemeldeten Benutzer.
+
+        web_user: Eingabe über das Webinterface (PC-Browser mit Admin-Anmeldung).
+        Dann gilt der dort gewählte Name statt der Anmeldung am Pi; der
+        Doppel-Lesungs-Schutz entfällt, Ausweise werden abgelehnt ("badge") und
+        die Anmeldung am Pi bleibt unberührt (weder nötig noch verlängert).
+
         Rückgabe: {"result": "added"|"removed"|"ignored"|"cleared"|"empty"|
-                   "login"|"logout"|"rejected", ...}
+                   "login"|"logout"|"rejected"|"badge", ...}
         """
         code = "".join(ch for ch in (raw or "") if ch.isprintable()).strip()
         if not code:
             return {"result": "empty"}
+        web = web_user is not None
         with self.lock:
             self.activity += 1   # auch ignorierte Scans wecken die Anzeige aus dem Standby
-            now = time.monotonic()
-            if code == self.last_code and now - self.last_time < self.cfg.debounce_s:
-                return {"result": "ignored", "barcode": code}  # versehentliche Doppel-Lesung
-            self.last_code, self.last_time = code, now
-            self._expire_user()
+            if web:
+                if self._find_user(code):   # Ausweis am PC eingetippt: niemanden am Pi anmelden
+                    return {"result": "badge", "barcode": code}
+                user = web_user or WEB_USER
+            else:
+                now = time.monotonic()
+                if code == self.last_code and now - self.last_time < self.cfg.debounce_s:
+                    return {"result": "ignored", "barcode": code}  # versehentliche Doppel-Lesung
+                self.last_code, self.last_time = code, now
+                self._expire_user()
 
-            badge = self._find_user(code)
-            if badge:
-                return self._user_scan(badge)
+                badge = self._find_user(code)
+                if badge:
+                    return self._user_scan(badge)
+                user = self.user["name"] if self.user else None
 
-            user = self.user["name"] if self.user else None
             if code in self.cfg.clear_codes:
                 self.clear_list(code, user)
                 return {"result": "cleared"}
 
-            if not self.user and self.require_user():
+            if not web and not self.user and self.require_user():
                 self.store.log_action("abgelehnt (nicht angemeldet)", code)
                 self._event("need_user", code, None)
                 return {"result": "rejected", "barcode": code}
-            if self.user:   # jeder Scan verlängert die Anmeldung
+            if not web and self.user:   # jeder Scan verlängert die Anmeldung
                 self.user["expires"] = time.time() + self.user_timeout_s()
 
             if self.store.has(code):
@@ -320,19 +333,36 @@ class Quickscan:
         if self.user and time.time() >= self.user["expires"]:
             self._logout("abgemeldet (Zeit abgelaufen)", "timeout")
 
-    def set_note(self, barcode, note):
-        """Notiz zu einem Listeneintrag (POST /api/note). Zeilenumbrüche und
-        Steuerzeichen werden zu Leerzeichen, Länge höchstens NOTE_MAX.
-        Rückgabe (HTTP-Status, Antwort)."""
+    def set_note(self, barcode, note, web_user=None):
+        """Notiz zu einem Listeneintrag (POST /api/note, /api/admin/note).
+        Zeilenumbrüche und Steuerzeichen werden zu Leerzeichen, Länge höchstens
+        NOTE_MAX. Im Protokoll steht der am Pi angemeldete Benutzer bzw. bei
+        Eingabe über das Webinterface web_user. Rückgabe (HTTP-Status, Antwort)."""
         text = " ".join("".join(c if c.isprintable() else " " for c in str(note or "")).split())
         text = text[:NOTE_MAX]
         with self.lock:
-            self.activity += 1
-            self._expire_user()
-            user = self.user["name"] if self.user else None
+            if web_user is not None:
+                user = web_user or WEB_USER
+            else:
+                self.activity += 1
+                self._expire_user()
+                user = self.user["name"] if self.user else None
             if not self.store.set_note(str(barcode or ""), text, user):
                 return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
         return 200, {"ok": True, "note": text}
+
+    def web_user(self, data):
+        """Name, unter dem eine Eingabe über das Webinterface gespeichert wird:
+        der im Admin-Bereich unter „Eintragen als“ gewählte Benutzer (user_id)
+        oder – ohne Auswahl – WEB_USER. Rückgabe Name oder None (unbekannte id)."""
+        try:
+            uid = int(data.get("user_id") or 0)
+        except (TypeError, ValueError):
+            return None
+        if not uid:
+            return WEB_USER
+        u = self.store.user_get(uid)
+        return u["name"] if u else None
 
     def user_logout(self):
         """„Abmelden“ auf der Anzeige angetippt (POST /api/user/logout)."""
@@ -703,13 +733,13 @@ class Quickscan:
 # =============================================================================
 #   GET  /                      Vollbild-Anzeige (static/index.html)
 #   GET  /admin                 Admin-Bereich (static/admin.html)
-#   GET  /api/state             Liste + Status für die Anzeige
+#   GET  /api/state             Liste + Status für die Anzeige (+ "edit": pi|web|login)
 #   GET  /quickscan_liste.csv   aktuelle Liste als CSV
 #   GET  /api/qr.svg?code=...   QR-Code eines Barcodes als SVG (Touch-Anzeige)
-#   POST /api/scan              {"barcode": "..."}  – nur vom Pi selbst*
+#   POST /api/scan              {"barcode": "..."}  – nur vom Pi selbst* **
 #   POST /api/clear             Liste leeren        – nur vom Pi selbst*
 #   POST /api/user/logout       Benutzer abmelden   – nur vom Pi selbst*
-#   POST /api/note              {"barcode","note"} Notiz setzen – nur vom Pi selbst*
+#   POST /api/note              {"barcode","note"} Notiz setzen – nur vom Pi selbst* **
 #   GET  /api/admin/session     angemeldet?
 #   POST /api/admin/login       {"password": "..."} -> Cookie qs_admin
 #   POST /api/admin/logout
@@ -723,7 +753,11 @@ class Quickscan:
 #   POST /api/admin/users       {"name","barcode"} anlegen (Anmeldung nötig)
 #   POST /api/admin/users/delete {"id"}                (Anmeldung nötig)
 #   GET  /admin/ausweise?ids=…  Druckseite Ausweise    (Anmeldung nötig)
+#   POST /api/admin/scan        {"barcode","user_id"} Barcode eintragen (Anmeldung nötig)
+#   POST /api/admin/note        {"barcode","note","user_id"} Notiz   (Anmeldung nötig)
 #   * außer ALLOW_REMOTE_SCAN=1
+#   ** von einem anderen Rechner auch mit Admin-Anmeldung (Cookie): dann wie
+#      /api/admin/scan bzw. /api/admin/note (Webinterface, Name aus user_id)
 # POST-Anfragen müssen JSON sein (Schutz gegen CSRF über fremde Webseiten).
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
@@ -758,10 +792,21 @@ def make_handler(app):
         def _is_admin(self):
             return app.valid_session(self._session())
 
+        def _edit_mode(self):
+            """Was darf dieser Browser in der Liste eintragen (Barcode von Hand, Notiz)?
+            "pi" = alles wie am Pi (der Pi selbst oder ALLOW_REMOTE_SCAN=1),
+            "web" = anderer Rechner mit Admin-Anmeldung (Webinterface),
+            "login" = anderer Rechner ohne Anmeldung (nur Anzeige)."""
+            if app.cfg.allow_remote_scan or self.client_address[0] in LOCAL:
+                return "pi"
+            return "web" if self._is_admin() else "login"
+
         def do_GET(self):
             path = self.path.split("?")[0]
             if path == "/api/state":
-                return self._send(200, app.state())
+                st = app.state()
+                st["edit"] = self._edit_mode()   # darf dieser Browser eintragen? (app.js)
+                return self._send(200, st)
             if path == "/api/admin/session":
                 return self._send(200, {"logged_in": self._is_admin(),
                                         "admin_enabled": app.settings.admin_enabled})
@@ -821,7 +866,11 @@ def make_handler(app):
                 return self._admin_post(path, data)
 
             if not app.cfg.allow_remote_scan and self.client_address[0] not in LOCAL:
-                return self._send(403, {"error": "nur vom Pi selbst erlaubt"})
+                # Liste im PC-Browser: Barcode und Notiz gehen mit Admin-Anmeldung
+                if path in ("/api/scan", "/api/note") and self._is_admin():
+                    return self._web_entry(path, data)
+                return self._send(403, {"error": "nur vom Pi selbst erlaubt",
+                                        "login": path in ("/api/scan", "/api/note")})
             if path == "/api/scan":
                 return self._send(200, app.scan(str(data.get("barcode", ""))))
             if path == "/api/clear":
@@ -833,6 +882,19 @@ def make_handler(app):
             if path == "/api/note":
                 return self._send(*app.set_note(data.get("barcode"), data.get("note")))
             self._send(404, {"error": "not found"})
+
+        def _web_entry(self, path, data):
+            """Barcode oder Notiz über das Webinterface (PC-Browser, Admin-Anmeldung
+            geprüft). Gespeichert unter dem gewählten Benutzer (user_id) oder WEB_USER."""
+            user = app.web_user(data)
+            if user is None:
+                return self._send(400, {"error": "Benutzer gibt es nicht (mehr) – Seite neu laden"})
+            if path.endswith("scan"):
+                res = app.scan(str(data.get("barcode", "")), web_user=user)
+                log.info("Webinterface (%s, %s): %s %s", self.client_address[0], user,
+                         res.get("result"), res.get("barcode", ""))
+                return self._send(200, res)
+            return self._send(*app.set_note(data.get("barcode"), data.get("note"), web_user=user))
 
         def _admin_post(self, path, data):
             """Alle POST-Aufrufe unter /api/admin/ (außer login: nur mit gültiger Sitzung)."""
@@ -877,6 +939,8 @@ def make_handler(app):
                 return self._send(*app.admin_user_add(data))
             if path == "/api/admin/users/delete":
                 return self._send(*app.admin_user_delete(data))
+            if path in ("/api/admin/scan", "/api/admin/note"):
+                return self._web_entry(path, data)
             self._send(404, {"error": "not found"})
 
     return Handler
