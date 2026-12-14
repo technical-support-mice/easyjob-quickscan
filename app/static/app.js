@@ -26,6 +26,9 @@
  *      aufgeklappten Zeile steht darunter ein Notizfeld; Antippen öffnet die
  *      Tastatur, "Speichern" schickt die Notiz an POST /api/note. Die Notiz
  *      steht dann kleiner unter dem Artikelnamen und in der CSV.
+ *      Links daneben die Stückzahl mit − und + (POST /api/qty, changeQty());
+ *      Antippen der Zahl öffnet die Tastatur zum Eintippen (startQtyEdit()).
+ *      Die Spalte "Stück" der Liste zeigt die Zahl immer an.
  *   8. Liste im Browser eines PCs (Webinterface): /api/state meldet "edit".
  *      "web" (PC mit Admin-Anmeldung) -> Barcode von Hand und Notizen gehen
  *      auch hier, die echte PC-Tastatur tippt mit, gespeichert wird unter dem
@@ -225,11 +228,12 @@ function render(state) {
     // aufgeklappte Zeile: QR-Code rechts im Barcode-Feld, darunter eine Zeile mit dem Notizfeld
     const open = it.barcode === openCode && qrUrl;
     const qrImg = open ? `<img class="rowqr" src="${qrUrl}" alt="QR-Code">` : "";
-    const detail = open ? `<tr class="detail"><td colspan="4">${noteEditor(it)}</td></tr>` : "";
+    const detail = open ? `<tr class="detail"><td colspan="5">${noteEditor(it)}</td></tr>` : "";
     // data-code: Barcode für das Antippen (openQr)
     return `<tr class="${isNew ? "new " : ""}${open ? "open " : ""}${it.status}" data-code="${esc(it.barcode)}">
       <td class="time">${fmtWhen(it.scanned_at)}</td>
       <td class="name">${esc(name)}${tag}${note}</td>
+      <td class="qty${it.qty > 1 ? " many" : ""}">${it.qty}</td>
       <td class="user">${esc(it.user)}</td>
       <td class="code"><div class="codecell"><span>${esc(it.barcode)}</span>${qrImg}</div></td></tr>${detail}`;
   }).join("");
@@ -432,7 +436,7 @@ function restartQrTimer() {
 /** QR-Code zuklappen. redraw=false, wenn ohnehin gleich render() folgt. */
 function closeQr(redraw = true) {
   clearTimeout(qrTimer);
-  if (noteEditing) { noteEditing = false; OSK.close(); }   // ungespeicherte Notiz verwerfen
+  if (noteEditing || qtyEditing) { noteEditing = qtyEditing = false; OSK.close(); }   // Entwurf verwerfen
   if (qrUrl) URL.revokeObjectURL(qrUrl);
   const wasOpen = openCode !== null;
   openCode = null;
@@ -445,6 +449,9 @@ function closeQr(redraw = true) {
 $("list").addEventListener("click", (e) => {
   if (e.target.closest("#noteField")) { startNoteEdit(); return; }
   if (e.target.closest("#noteDel")) { saveNote(""); return; }
+  if (e.target.closest("#qtyMinus")) { changeQty({ delta: -1 }); return; }
+  if (e.target.closest("#qtyPlus")) { changeQty({ delta: 1 }); return; }
+  if (e.target.closest("#qtyVal")) { startQtyEdit(); return; }
   const tr = e.target.closest("tr[data-code]");
   if (!tr) return;               // z. B. Klick in die Notiz-Zeile neben das Feld
   if (tr.dataset.code === openCode) closeQr();
@@ -464,12 +471,21 @@ function fieldHtml(text, editing, placeholder) {
   return esc(text) + (editing ? '<span class="caret"></span>' : "");
 }
 
-/** Notiz-Zeile unter dem aufgeklappten Artikel. */
+/** Zeile unter dem aufgeklappten Artikel: Stückzahl mit − / + und Notizfeld. */
 function noteEditor(it) {
   const val = noteEditing ? noteDraft : it.note;
   const del = !noteEditing && it.note ? '<button type="button" class="notedel" id="noteDel">Notiz löschen</button>' : "";
-  return `<div class="notebox${noteEditing ? " editing" : ""}"><span class="notelbl">Notiz</span>
+  return `<div class="notebox${noteEditing ? " editing" : ""}">${qtyEditor(it)}<span class="notelbl">Notiz</span>
     <div class="notefield" id="noteField">${fieldHtml(val, noteEditing, "Hier tippen, um eine Notiz zu schreiben")}</div>${del}</div>`;
+}
+
+/** Stückzahl der aufgeklappten Zeile: − Zahl +  (Zahl antippen = eintippen). */
+function qtyEditor(it) {
+  const val = qtyEditing ? fieldHtml(qtyDraft, true, "") : String(it.qty);
+  return `<span class="notelbl">Stück</span><div class="qtyctl${qtyEditing ? " editing" : ""}">
+    <button type="button" class="qbtn" id="qtyMinus" aria-label="weniger"${it.qty <= 1 && !qtyEditing ? " disabled" : ""}>−</button>
+    <div class="qtyval" id="qtyVal">${val}</div>
+    <button type="button" class="qbtn" id="qtyPlus" aria-label="mehr">+</button></div>`;
 }
 
 function currentItem() {
@@ -481,6 +497,7 @@ function startNoteEdit() {
   const it = currentItem();
   if (!it || noteEditing) return;
   if (editMode === "login") { showLoginHint(); return; }
+  qtyEditing = false;
   noteEditing = true;
   noteDraft = it.note || "";
   clearTimeout(qrTimer);
@@ -525,6 +542,66 @@ async function saveNote(text) {
   poll(true);
 }
 
+// ---------- Stückzahl (− / + in der aufgeklappten Zeile) ----------
+// − und + ändern sofort um 1 (Server begrenzt auf 1 … 9999, Minus bei 1 tut
+// nichts – ausgetragen wird per Scan). Zahl antippen: Tastatur zum Eintippen,
+// qtyDraft hält die getippten Ziffern (andere Zeichen werden ignoriert).
+let qtyEditing = false, qtyDraft = "";
+
+/** POST /api/qty mit {delta} oder {qty}; danach Liste neu laden. */
+async function changeQty(change) {
+  const code = openCode;
+  if (!code) return;
+  if (editMode === "login") { showLoginHint(); return; }
+  if (qtyEditing) { qtyEditing = false; OSK.close(); }
+  restartQrTimer();
+  try {
+    const body = { barcode: code, ...change };
+    if (editMode === "web") body.user_id = webUser().id;
+    const r = await fetch("/api/qty", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (webError(r, data, "Stückzahl ändern geht nur direkt am Pi – hier nur Anzeige")) { /* Meldung steht */ }
+    else if (r.status === 404) showBanner("unknown", "Stückzahl nicht gespeichert: Artikel ist nicht mehr auf der Liste");
+  } catch (_) {
+    showBanner("unknown", "Server nicht erreichbar – Stückzahl nicht gespeichert");
+  }
+  poll(true);
+}
+
+/** Zahl angetippt: Bildschirmtastatur öffnen und die Stückzahl eintippen lassen. */
+function startQtyEdit() {
+  const it = currentItem();
+  if (!it || qtyEditing) return;
+  if (editMode === "login") { showLoginHint(); return; }
+  noteEditing = false;
+  qtyEditing = true;
+  qtyDraft = "";
+  clearTimeout(qrTimer);
+  OSK.open({
+    value: "", maxLength: 6, enterLabel: "Übernehmen", physical: editMode === "web",
+    onChange: (t) => {
+      qtyDraft = t.replace(/\D/g, "").slice(0, 4);
+      const f = $("qtyVal");
+      if (f) f.innerHTML = fieldHtml(qtyDraft, true, "");
+    },
+    onEnter: () => {
+      qtyEditing = false;
+      const n = parseInt(qtyDraft, 10);
+      if (n > 0) changeQty({ qty: n });
+      else { restartQrTimer(); render(lastState); }
+    },
+    onCancel: () => { qtyEditing = false; restartQrTimer(); render(lastState); },
+  });
+  render(lastState);
+  requestAnimationFrame(() => {
+    const row = document.querySelector("#list tr.detail");
+    if (row) row.scrollIntoView({ block: "nearest" });
+  });
+}
+
 // ---------- Barcode von Hand eingeben (Button oben rechts) ----------
 // Öffnet ein Feld mit der Bildschirmtastatur. "Übernehmen" schickt den Code
 // über sendScan() – also genau wie ein Scan (rein/raus, Benutzer-Anmeldung).
@@ -549,7 +626,7 @@ function openManual() {
  * das Fenster, dass Eingaben vom PC eine Anmeldung im Admin-Bereich brauchen.
  */
 function showLoginHint() {
-  if (noteEditing) { noteEditing = false; OSK.close(); }
+  if (noteEditing || qtyEditing) { noteEditing = qtyEditing = false; OSK.close(); }
   closeQr();
   setManualMode(true);
   $("manualHint").textContent = "Barcode von Hand und Notizen gehen von einem anderen Rechner aus nur, " +

@@ -3,14 +3,15 @@ die CSV-Dateien auf der Samba-Freigabe.
 
 Datenbank: DATA_DIR/quickscan.db (Standard /var/lib/quickscan/quickscan.db)
 
-    items  – aktuelle Liste         barcode (PK), name, status, scanned_at, user, note
+    items  – aktuelle Liste         barcode (PK), name, status, scanned_at, user, note, qty
     cache  – Artikelnamen-Cache     barcode (PK), name, updated_at
-    log    – jede Aktion            id, ts, action, barcode, name, user, note
+    log    – jede Aktion            id, ts, action, barcode, name, user, note, qty
     users  – Benutzer (Ausweise)    id (PK), name, barcode (eindeutig), created
     meta   – interne Versionen      key (PK), value   (z. B. cache_version)
 Die Spalte ``user`` enthält den Namen des Benutzers, der beim Scannen
 angemeldet war (leer = niemand angemeldet), ``note`` die Notiz, die man am
-Touchscreen zu einem Eintrag schreiben kann (höchstens NOTE_MAX Zeichen).
+Touchscreen zu einem Eintrag schreiben kann (höchstens NOTE_MAX Zeichen),
+``qty`` die Stückzahl (1 bis QTY_MAX, per Plus/Minus änderbar; leer = 1).
 Ältere Datenbanken bekommen die Spalten beim Start automatisch (_migrate_columns).
 
 Status eines Listeneintrags (Spalte items.status):
@@ -23,7 +24,7 @@ Status eines Listeneintrags (Spalte items.status):
 Dateien in SHARE_DIR (Standard /srv/quickscan, per Samba freigegeben):
     quickscan_liste.csv          aktuelle Liste (nach jeder Änderung neu geschrieben)
     protokoll.csv                jede Aktion (rein/raus/geleert/korrigiert/an- und abgemeldet/
-                                 abgelehnt/notiz), wird fortgeschrieben
+                                 abgelehnt/notiz/anzahl), wird fortgeschrieben
     archiv/liste_<Zeit>.csv      Stand der Liste bei jedem Leeren
 Alle CSV: Trennzeichen Semikolon, UTF-8 mit BOM (Excel zeigt Umlaute richtig).
 """
@@ -36,9 +37,10 @@ import threading
 from datetime import datetime
 
 # Neue Spalten immer hinten anhängen, damit vorhandene Auswertungen passen
-CSV_HEADER = ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer", "Notiz"]
-LOG_HEADER = ["Zeitpunkt", "Aktion", "Barcode", "Artikel", "Benutzer", "Notiz"]
+CSV_HEADER = ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer", "Notiz", "Anzahl"]
+LOG_HEADER = ["Zeitpunkt", "Aktion", "Barcode", "Artikel", "Benutzer", "Notiz", "Anzahl"]
 NOTE_MAX = 200   # maximale Länge einer Notiz (Zeichen)
+QTY_MAX = 9999   # größte Stückzahl eines Eintrags
 
 # Automatisch erzeugte Benutzer-Barcodes: Präfix + 6 Zeichen. Ohne Y/Z (auf
 # deutschem und US-Layout vertauscht) und ohne 0/O/1/I (leicht verwechselt).
@@ -98,12 +100,12 @@ class Store:
         self.write_csv()
 
     def _migrate_columns(self):
-        """Spalten ``user`` und ``note`` in items und log nachrüsten (ältere Datenbanken)."""
+        """Spalten ``user``, ``note`` und ``qty`` in items und log nachrüsten (ältere Datenbanken)."""
         for table in ("items", "log"):
             cols = [r[1] for r in self.db.execute(f"PRAGMA table_info({table})")]
-            for col in ("user", "note"):
+            for col, typ in (("user", "TEXT"), ("note", "TEXT"), ("qty", "INTEGER")):
                 if col not in cols:
-                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
     def _migrate_log_header(self):
         """protokoll.csv einer älteren Version: Kopfzeile auf LOG_HEADER bringen
@@ -138,10 +140,11 @@ class Store:
         """Alle Einträge, neueste zuerst."""
         with self.lock:
             rows = self.db.execute(
-                "SELECT barcode, name, status, scanned_at, user, note FROM items "
+                "SELECT barcode, name, status, scanned_at, user, note, qty FROM items "
                 "ORDER BY scanned_at DESC, rowid DESC").fetchall()
-        return [dict(barcode=b, name=n, status=s, scanned_at=t, user=u or "", note=no or "")
-                for b, n, s, t, u, no in rows]
+        return [dict(barcode=b, name=n, status=s, scanned_at=t, user=u or "", note=no or "",
+                     qty=q or 1)
+                for b, n, s, t, u, no, q in rows]
 
     def has(self, barcode):
         with self.lock:
@@ -152,19 +155,21 @@ class Store:
         """Eintrag hinzufügen (Aktion „rein“). user = angemeldeter Benutzer (Name) oder None."""
         with self.lock:
             ts = now_str()
-            self.db.execute("INSERT OR REPLACE INTO items(barcode, name, status, scanned_at, user) "
-                            "VALUES(?,?,?,?,?)", (barcode, name, status, ts, user))
-            self._log("rein", barcode, name, user)
+            self.db.execute("INSERT OR REPLACE INTO items(barcode, name, status, scanned_at, user, qty) "
+                            "VALUES(?,?,?,?,?,1)", (barcode, name, status, ts, user))
+            self._log("rein", barcode, name, user, qty=1)
             self._changed()
 
     def remove(self, barcode, user=None):
         """Eintrag entfernen (Aktion „raus“). Gibt den bisherigen Namen zurück."""
         with self.lock:
-            row = self.db.execute("SELECT name, note FROM items WHERE barcode=?",
+            row = self.db.execute("SELECT name, note, qty FROM items WHERE barcode=?",
                                   (barcode,)).fetchone()
             self.db.execute("DELETE FROM items WHERE barcode=?", (barcode,))
-            # die Notiz geht mit ins Protokoll, damit sie nach dem Austragen nicht verloren ist
-            self._log("raus", barcode, row[0] if row else None, user, row[1] if row else None)
+            # Notiz und Stückzahl gehen mit ins Protokoll, damit sie nach dem Austragen
+            # nicht verloren sind
+            self._log("raus", barcode, row[0] if row else None, user, row[1] if row else None,
+                      (row[2] or 1) if row else None)
             self._changed()
             return row[0] if row else None
 
@@ -178,6 +183,28 @@ class Store:
             self._log("notiz" if note else "notiz gelöscht", barcode, row[0], user, note)
             self._changed()
             return True
+
+    def qty_of(self, barcode):
+        """Stückzahl eines Listeneintrags oder None, wenn er nicht auf der Liste steht."""
+        with self.lock:
+            row = self.db.execute("SELECT qty FROM items WHERE barcode=?", (barcode,)).fetchone()
+        return (row[0] or 1) if row else None
+
+    def set_qty(self, barcode, qty, user=None):
+        """Stückzahl eines Listeneintrags setzen (1..QTY_MAX, Aufrufer prüft).
+        Rückgabe (Name, bisherige Stückzahl) oder None, wenn der Eintrag fehlt.
+        Ins Protokoll kommt eine Zeile „anzahl“ mit der neuen Stückzahl – nur wenn
+        sie sich wirklich ändert."""
+        with self.lock:
+            row = self.db.execute("SELECT name, qty FROM items WHERE barcode=?", (barcode,)).fetchone()
+            if not row:
+                return None
+            old = row[1] or 1
+            if qty != old:
+                self.db.execute("UPDATE items SET qty=? WHERE barcode=?", (qty, barcode))
+                self._log("anzahl", barcode, row[0], user, qty=qty)
+                self._changed()
+            return row[0], old
 
     def log_action(self, action, barcode="", name=None, user=None):
         """Sonstige Aktion ins Protokoll schreiben (z. B. angemeldet, abgelehnt)."""
@@ -295,18 +322,19 @@ class Store:
             return cur.rowcount > 0
 
     # ---- intern ----------------------------------------------------------------
-    def _log(self, action, barcode, name, user=None, note=None):
+    def _log(self, action, barcode, name, user=None, note=None, qty=None):
         """Aktion in die Tabelle log und an protokoll.csv anhängen."""
         ts = now_str()
-        self.db.execute("INSERT INTO log(ts, action, barcode, name, user, note) VALUES(?,?,?,?,?,?)",
-                        (ts, action, barcode, name, user, note))
+        self.db.execute("INSERT INTO log(ts, action, barcode, name, user, note, qty) "
+                        "VALUES(?,?,?,?,?,?,?)", (ts, action, barcode, name, user, note, qty))
         path = os.path.join(self.share_dir, "protokoll.csv")
         new = not os.path.exists(path)
         with open(path, "a", encoding="utf-8-sig" if new else "utf-8", newline="") as f:
             w = csv.writer(f, delimiter=";")
             if new:
                 w.writerow(LOG_HEADER)
-            w.writerow([ts, action, barcode, name or "", user or "", note or ""])
+            w.writerow([ts, action, barcode, name or "", user or "", note or "",
+                        "" if qty is None else qty])
 
     def _changed(self):
         """Nach jeder Listenänderung: speichern, Version erhöhen, CSV neu schreiben."""
@@ -321,7 +349,7 @@ class Store:
         for it in sorted(items, key=lambda i: i["scanned_at"]):
             w.writerow([it["barcode"], it["name"] or "", it["scanned_at"],
                         STATUS_TEXT.get(it["status"], it["status"]), it.get("user") or "",
-                        it.get("note") or ""])
+                        it.get("note") or "", it.get("qty") or 1])
         return buf.getvalue()
 
     def write_csv(self):

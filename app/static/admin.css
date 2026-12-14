@@ -62,6 +62,11 @@ table.items td.nowrap { white-space: nowrap; }
 table.items .sub { font-size: 12px; color: #66717f; }
 table.items td.actions { text-align: right; white-space: nowrap; }
 table.items td.actions button { padding: 5px 10px; font-size: 13px; }
-input.noteinput { width: 100%; min-width: 180px; padding: 6px 8px; font-size: 14px;
+input.cell { width: 100%; min-width: 180px; padding: 6px 8px; font-size: 14px;
   border: 1px solid #c5ccd6; border-radius: 6px; transition: border-color .3s, background .3s; }
-input.noteinput.saved { border-color: #1e7a3c; background: #eefaf1; }
+input.cell.saved { border-color: #1e7a3c; background: #eefaf1; }
+/* Stückzahl: − Feld + */
+td.qtycell { white-space: nowrap; }
+input.qtyinput { width: 46px; min-width: 0; margin: 0 4px; text-align: center; font-weight: 600; }
+button.qb { width: 28px; height: 30px; padding: 0; font-size: 16px; line-height: 1; vertical-align: middle; }
+button.qb:disabled { opacity: .4; cursor: default; }

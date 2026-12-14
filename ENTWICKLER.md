@@ -120,6 +120,7 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 | POST | `/api/clear` | Liste leeren | nur vom Pi selbst* |
 | POST | `/api/user/logout` | angemeldeten Benutzer abmelden („Abmelden“ auf der Anzeige) | nur vom Pi selbst* |
 | POST | `/api/note` | `{"barcode": "…", "note": "…"}` Notiz setzen, leer = löschen; 404, wenn nicht auf der Liste | nur vom Pi selbst* ** |
+| POST | `/api/qty` | `{"barcode": "…", "delta": ±1}` oder `{"barcode": "…", "qty": n}` Stückzahl ändern, Ergebnis `{"qty": n}` (1…9999); 400 bei beidem/keinem/keiner Zahl, 404, wenn nicht auf der Liste | nur vom Pi selbst* ** |
 | GET | `/api/admin/session` | angemeldet? Admin eingerichtet? | – |
 | POST | `/api/admin/login` | `{"password": "…"}`, setzt Cookie `qs_admin` | – |
 | POST | `/api/admin/logout` | abmelden | Sitzung |
@@ -134,10 +135,11 @@ Gemeinsame Daten schützen: `Quickscan.lock` (Reihenfolge der Scans), `Store.loc
 | GET | `/admin/ausweise?ids=1,2` | Druckseite (HTML) für Ausweise, ohne `ids` alle; `?clear=1` = Barcode „Liste leeren“ | Sitzung, sonst Weiterleitung zu `/admin` |
 | POST | `/api/admin/scan` | `{"barcode": "…", "user_id": …}` Barcode wie ein Scan eintragen (Webinterface); zusätzliches Ergebnis `badge` (Ausweis-Code), 400 bei unbekannter `user_id` | Sitzung |
 | POST | `/api/admin/note` | `{"barcode": "…", "note": "…", "user_id": …}` Notiz setzen (Webinterface) | Sitzung |
+| POST | `/api/admin/qty` | wie `/api/qty`, dazu `user_id` (Webinterface) | Sitzung |
 
-\* außer `ALLOW_REMOTE_SCAN=1`. \*\* Von einem anderen Rechner auch mit Sitzung: dann genau wie `/api/admin/scan` bzw. `/api/admin/note`; ohne Sitzung 403 mit `"login": true`. Alle POSTs müssen `Content-Type: application/json` haben (Schutz gegen CSRF). Das Cookie ist `HttpOnly` und `SameSite=Strict` und gilt 8 Stunden (`SESSION_HOURS`).
+\* außer `ALLOW_REMOTE_SCAN=1`. \*\* Von einem anderen Rechner auch mit Sitzung: dann genau wie `/api/admin/scan`, `/api/admin/note` bzw. `/api/admin/qty`; ohne Sitzung 403 mit `"login": true`. Alle POSTs müssen `Content-Type: application/json` haben (Schutz gegen CSRF). Das Cookie ist `HttpOnly` und `SameSite=Strict` und gilt 8 Stunden (`SESSION_HOURS`).
 
-Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `standby_min`, `activity` (zählt jeden Scan, weckt die Anzeige), `user` (`name`, `remaining_s`, `timeout_s` oder `null`), `require_user`, `users_active`, `items[]` (`barcode`, `name`, `status`, `scanned_at`, `user`, `note`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type` = `added`, `removed`, `cleared`, `login`, `logout`, `timeout` oder `need_user`; `barcode`, `name`, `user`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`, `edit` (`pi` = der Pi selbst oder `ALLOW_REMOTE_SCAN=1`, `web` = anderer Rechner mit Admin-Sitzung, `login` = anderer Rechner ohne Sitzung).
+Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `standby_min`, `activity` (zählt jeden Scan, weckt die Anzeige), `user` (`name`, `remaining_s`, `timeout_s` oder `null`), `require_user`, `users_active`, `items[]` (`barcode`, `name`, `status`, `scanned_at`, `user`, `note`, `qty`), `count`, `easyjob` (`online`, `offline`, `unbekannt` oder `nicht konfiguriert`), `last_event` (`type` = `added`, `removed`, `cleared`, `login`, `logout`, `timeout` oder `need_user`; `barcode`, `name`, `user`, `id`, `status`), `browser_scanner`, `scan_end_timeout_ms`, `scan_max_gap_ms`, `ips[]`, `hostname`, `port`, `edit` (`pi` = der Pi selbst oder `ALLOW_REMOTE_SCAN=1`, `web` = anderer Rechner mit Admin-Sitzung, `login` = anderer Rechner ohne Sitzung).
 
 ---
 
@@ -147,9 +149,9 @@ Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `stand
 
 | Tabelle | Spalten | Zweck |
 |---|---|---|
-| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user`, `note` | aktuelle Liste; `user` = Name des angemeldeten Benutzers, `note` = Notiz |
+| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user`, `note`, `qty` | aktuelle Liste; `user` = Name des angemeldeten Benutzers, `note` = Notiz, `qty` = Stückzahl (leer = 1) |
 | `cache` | `barcode` (PK), `name`, `updated_at` | Artikelnamen, damit es auch offline Namen gibt |
-| `log` | `id`, `ts`, `action`, `barcode`, `name`, `user`, `note` | jede Aktion (rein, raus, geleert, korrigiert, angemeldet, abgemeldet, abgelehnt, notiz, Benutzer angelegt/gelöscht); bei „raus“ steht die letzte Notiz mit drin |
+| `log` | `id`, `ts`, `action`, `barcode`, `name`, `user`, `note`, `qty` | jede Aktion (rein, raus, geleert, korrigiert, angemeldet, abgemeldet, abgelehnt, notiz, anzahl, Benutzer angelegt/gelöscht); bei „raus“ stehen die letzte Notiz und die Stückzahl mit drin, bei „rein“ 1, bei „anzahl“ die neue Zahl |
 | `users` | `id` (PK), `name`, `barcode` (eindeutig, Groß-/Kleinschreibung egal), `created` | Benutzer mit Ausweis-Barcode |
 | `meta` | `key` (PK), `value` | interne Versionen, z. B. `cache_version` |
 
@@ -270,11 +272,15 @@ Notiz: `render()` hängt unter die aufgeklappte Zeile eine Zeile `tr.detail` mit
 
 Eingabe von Hand: Button `#manualBtn` → `openManual()` zeigt `#manual` und die Tastatur; „Übernehmen“ ruft `sendScan()` auf, also denselben Weg wie ein Scan im Browser-Modus (`POST /api/scan`). Tippen auf den abgedunkelten Hintergrund oder Escape bricht ab.
 
+### Stückzahl
+
+Spalte `items.qty` (beim Scannen 1). `Quickscan.set_qty(barcode, delta, qty)` nimmt entweder `delta` (Knöpfe − / +) oder `qty` (eingetippt), begrenzt auf 1…`QTY_MAX` (9999, `store.py`) und ruft `Store.set_qty()`; das schreibt nur bei einer echten Änderung eine Protokollzeile „anzahl“. Gerechnet wird unter `self.lock`, schnelle Doppeltipper gehen also nicht verloren. Ein zweiter Scan trägt den Eintrag mit der ganzen Menge aus (Zeile „raus“ mit Anzahl). Anzeige (`app.js`): Spalte `td.qty` (Klasse `many` ab 2), in der aufgeklappten Zeile `qtyEditor()` mit `#qtyMinus`, `#qtyVal`, `#qtyPlus` → `changeQty({delta})`; `#qtyVal` antippen → `startQtyEdit()` (Bildschirmtastatur, nur Ziffern zählen, `qtyDraft`) → `changeQty({qty})`. Notiz- und Stückzahl-Eingabe schließen sich gegenseitig. Admin (`admin.js`): Feld `input.cell.qtyinput` (`data-kind="qty"`) mit Knöpfen `button.qb[data-qd]` → `stepQty()` bzw. `saveCell()`. CSV und Protokoll haben die Spalte „Anzahl“ ganz hinten.
+
 ### Webinterface: Barcode und Notiz vom PC
 
 Zwei Wege, beide nur mit Admin-Sitzung (Cookie `qs_admin`):
 
-* **Admin-Bereich, Abschnitt „Liste“** (`admin.js`: `loadItems()`, `webScan()`, `saveNote()`): Tabelle aus `GET /api/state`, alle 2 s neu, aber nur bei geänderter `version`. Beim Neuzeichnen bleiben ungespeicherte Notizen (`value` ≠ `data-orig`), Fokus und Cursorposition erhalten; `rendering` verhindert, dass das Entfernen des fokussierten Felds ein `focusout`-Speichern auslöst. Speichern über `/api/admin/scan` und `/api/admin/note`.
+* **Admin-Bereich, Abschnitt „Liste“** (`admin.js`: `loadItems()`, `webScan()`, `saveCell()`, `stepQty()`): Tabelle aus `GET /api/state`, alle 2 s neu, aber nur bei geänderter `version`. Beim Neuzeichnen bleiben ungespeicherte Eingaben in Notiz- und Stückzahlfeldern (`input.cell`, `value` ≠ `data-orig`), Fokus und Cursorposition erhalten; `rendering` verhindert, dass das Entfernen des fokussierten Felds ein `focusout`-Speichern auslöst. Speichern über `/api/admin/scan`, `/api/admin/note` und `/api/admin/qty`.
 * **Liste `/` im PC-Browser**: `/api/state` liefert `edit`. Bei `web` öffnet `app.js` Tastatur und Fenster wie am Pi, aber mit `OSK.open({physical: true})`: Dann übernimmt `keyboard.js` die echte Tastatur (Capture-Listener auf `window`, Enter/Esc/⌫, AltGr-Zeichen) und stoppt die Weitergabe, damit `app.js` nichts doppelt verarbeitet. Bei `login` zeigt `showLoginHint()` statt der Tastatur einen Hinweis mit Link zu `/admin`. Auf einem PC wird die Tastatur nie als Scanner gelesen (`browserScanner` nur bei `edit == "pi"`).
 
 Gemeinsam im Server: `Handler._web_entry()` → `Quickscan.web_user(data)` (Name aus `user_id`, 0/leer = `WEB_USER` „Webinterface“, unbekannt = 400) → `Quickscan.scan(code, web_user=…)` bzw. `set_note(…, web_user=…)`. Mit `web_user` entfällt der Doppel-Lesungs-Schutz, die Anmeldepflicht gilt nicht, die Anmeldung am Pi wird weder verlängert noch geändert, und ein Ausweis-Code ergibt `{"result": "badge"}` statt einer Anmeldung. „Eintragen als“ liegt im `localStorage` des Browsers (`quickscanWebUser`, `{id, name}`), den `admin.js` schreibt und `app.js` liest.

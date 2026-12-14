@@ -84,7 +84,10 @@ th { text-align: left; color: #9aa4b2; font-weight: 400; font-size: 2vh;
   padding: 1vh .6vw; border-bottom: 1px solid #2b323d;
   position: sticky; top: 0; background: #111418; z-index: 1; }  /* bleibt beim Scrollen stehen */
 td { padding: 1.1vh .6vw; border-bottom: 1px solid #222831; vertical-align: middle; }
-.c-time { width: 15vw; } .c-code { width: 22vw; } .c-user { width: 15vw; }
+.c-time { width: 15vw; } .c-code { width: 22vw; } .c-user { width: 15vw; } .c-qty { width: 6vw; text-align: center; }
+/* Spalte "Stück": 1 dezent, mehr als 1 hervorgehoben */
+td.qty { text-align: center; color: #9aa4b2; font-size: 2.8vh; font-variant-numeric: tabular-nums; }
+td.qty.many { color: #ffd54f; font-weight: 700; font-size: 3.4vh; }
 td.time { color: #9aa4b2; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.time .date { font-size: 2.5vh; }
 td.user { color: #c9d1db; font-size: 2.6vh; }
@@ -116,6 +119,15 @@ tr.detail td { background: #1d2530; padding: .4vh .6vw 1.4vh; border-bottom: 1px
   overflow-wrap: anywhere; }
 .notefield .ph, .mfield .ph { color: #6b7380; font-style: italic; }
 .notebox.editing .notefield { border: 2px solid #3d7be0; }
+/* Stückzahl in der aufgeklappten Zeile: − Zahl +  (große Tasten für den Touchscreen) */
+.qtyctl { display: flex; align-items: center; gap: .5vw; margin-right: 1.2vw; }
+.qbtn { width: 7vh; height: 6vh; font: inherit; font-size: 4vh; line-height: 1; color: #fff;
+  background: #2f5fae; border: 0; border-radius: .8vh; cursor: pointer; }
+.qbtn:disabled { background: #2b323d; color: #6b7380; cursor: default; }
+.qtyval { min-width: 7vh; height: 6vh; display: flex; align-items: center; justify-content: center;
+  padding: 0 .6vw; font-size: 3.4vh; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: #111418; border: 1px solid #3a424e; border-radius: .8vh; cursor: pointer; }
+.qtyctl.editing .qtyval { border: 2px solid #3d7be0; }
 .notedel { font-size: 2vh; color: #fff; background: #3a424e; border: 0; border-radius: 99px;
   padding: 1.1vh 1.2vw; cursor: pointer; }
 .caret { display: inline-block; width: .2vw; min-width: 2px; height: 1.1em; margin-left: 1px;

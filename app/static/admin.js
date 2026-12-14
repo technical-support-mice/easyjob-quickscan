@@ -7,8 +7,8 @@
  *   #login     Anmeldung mit dem Admin-Passwort
  *   #disabled  Hinweis, wenn noch kein Admin-Passwort gesetzt ist
  *   #admin     eigentliche Verwaltung:
- *              - Liste (Webinterface): Barcode eintragen wie ein Scan, Notiz je
- *                Artikel, Austragen, „Eintragen als“ (Name in der Spalte
+ *              - Liste (Webinterface): Barcode eintragen wie ein Scan, Notiz und
+ *                Stückzahl (− Zahl +) je Artikel, Austragen, „Eintragen als“ (Name in der Spalte
  *                Benutzer), CSV herunterladen, Liste leeren. Die Tabelle kommt
  *                aus GET /api/state und aktualisiert sich alle 2 s.
  *              - easyjob-Zugang (URL, Benutzer, Passwort, TLS) + Verbindungstest
@@ -151,8 +151,9 @@ function fmtWhen(ts) {
 
 /**
  * Tabelle der Liste aktualisieren (GET /api/state, alle 2 s). Neu gezeichnet
- * wird nur, wenn sich die Liste geändert hat. Ein Notizfeld, in dem gerade
- * getippt wird, behält Text, Fokus und Cursorposition.
+ * wird nur, wenn sich die Liste geändert hat. Ein Notiz- oder Stückzahlfeld,
+ * in dem gerade getippt wird, behält Text, Fokus und Cursorposition.
+ * Beide Feldarten haben die Klasse "cell"; data-kind = note | qty.
  */
 let itemsVersion = null, rendering = false;
 async function loadItems(force) {
@@ -162,28 +163,32 @@ async function loadItems(force) {
   $("count").textContent = st.count;
   if (!force && st.version === itemsVersion) return;
   itemsVersion = st.version;
-  // ungespeicherte Notizen und Fokus merken
+  // ungespeicherte Eingaben und Fokus merken (Schlüssel: Art + Barcode)
+  const key = (i) => i.dataset.kind + "|" + i.dataset.code;
   const drafts = {};
-  document.querySelectorAll("#itemList input.noteinput").forEach((i) => {
-    if (i.value !== i.dataset.orig) drafts[i.dataset.code] = i.value;
+  document.querySelectorAll("#itemList input.cell").forEach((i) => {
+    if (i.value !== i.dataset.orig) drafts[key(i)] = i.value;
   });
   const act = document.activeElement;
-  const focus = act && act.classList.contains("noteinput")
-    ? { code: act.dataset.code, pos: act.selectionStart } : null;
+  const focus = act && act.classList.contains("cell") ? { key: key(act), pos: act.selectionStart } : null;
   rendering = true;   // Entfernen des fokussierten Felds soll nicht "speichern" auslösen
   $("itemList").innerHTML = st.items.length ? st.items.map((it) => {
     const name = it.name || (it.status === "unknown" ? "Unbekannter Barcode" : "Name wird geladen …");
+    const code = esc(it.barcode);
     return `<tr>
       <td class="nowrap">${fmtWhen(it.scanned_at)}</td>
-      <td>${esc(name)}<div class="code sub">${esc(it.barcode)}</div></td>
+      <td>${esc(name)}<div class="code sub">${code}</div></td>
+      <td class="qtycell"><button type="button" class="secondary qb" data-qd="-1" data-code="${code}"${it.qty <= 1 ? " disabled" : ""}>−</button><input
+        class="cell qtyinput" data-kind="qty" inputmode="numeric" maxlength="4" data-code="${code}"
+        data-orig="${it.qty}" value="${it.qty}"><button type="button" class="secondary qb" data-qd="1" data-code="${code}">+</button></td>
       <td>${esc(it.user)}</td>
-      <td><input class="noteinput" maxlength="200" placeholder="Notiz …" data-code="${esc(it.barcode)}"
+      <td><input class="cell noteinput" data-kind="note" maxlength="200" placeholder="Notiz …" data-code="${code}"
         data-orig="${esc(it.note)}" value="${esc(it.note)}"></td>
-      <td class="actions"><button type="button" class="secondary" data-out="${esc(it.barcode)}">Austragen</button></td></tr>`;
-  }).join("") : '<tr><td colspan="5">Liste ist leer</td></tr>';
-  document.querySelectorAll("#itemList input.noteinput").forEach((i) => {
-    if (i.dataset.code in drafts) i.value = drafts[i.dataset.code];
-    if (focus && i.dataset.code === focus.code) { i.focus(); i.setSelectionRange(focus.pos, focus.pos); }
+      <td class="actions"><button type="button" class="secondary" data-out="${code}">Austragen</button></td></tr>`;
+  }).join("") : '<tr><td colspan="6">Liste ist leer</td></tr>';
+  document.querySelectorAll("#itemList input.cell").forEach((i) => {
+    if (key(i) in drafts) i.value = drafts[key(i)];
+    if (focus && key(i) === focus.key) { i.focus(); i.setSelectionRange(focus.pos, focus.pos); }
   });
   rendering = false;
 }
@@ -214,37 +219,53 @@ $("entryForm").addEventListener("submit", (e) => {
   webScan(code);
 });
 
-/** Notiz eines Artikels speichern (POST /api/admin/note); leer = löschen. */
-async function saveNote(input) {
+/**
+ * Feld einer Zeile speichern: Notiz (POST /api/admin/note, leer = löschen) oder
+ * Stückzahl (POST /api/admin/qty mit qty; ungültig = alter Wert zurück).
+ */
+async function saveCell(input) {
   // nichts geändert oder genau dieser Text wird gerade gespeichert (Enter + Klick daneben)
   if (input.value === input.dataset.orig || input.value === input.dataset.saving) return;
+  const isQty = input.dataset.kind === "qty";
+  if (isQty && !/^\d+$/.test(input.value.trim())) { input.value = input.dataset.orig; return; }
   input.dataset.saving = input.value;
-  const r = await api("/api/admin/note", {
-    barcode: input.dataset.code, note: input.value, user_id: webUserId() });
+  const r = isQty
+    ? await api("/api/admin/qty", { barcode: input.dataset.code, qty: Number(input.value), user_id: webUserId() })
+    : await api("/api/admin/note", { barcode: input.dataset.code, note: input.value, user_id: webUserId() });
   delete input.dataset.saving;
   if (r.ok) {
-    input.dataset.orig = r.data.note;
-    input.value = r.data.note;
+    const val = String(isQty ? r.data.qty : r.data.note);
+    input.dataset.orig = val;
+    input.value = val;
     input.classList.add("saved");
     setTimeout(() => input.classList.remove("saved"), 1500);
-  } else msg("entryMsg", r.data.error || "Notiz nicht gespeichert", false);
+  } else msg("entryMsg", r.data.error || "Nicht gespeichert", false);
   loadItems(true);
 }
 
+/** − / + neben der Stückzahl: um 1 ändern (POST /api/admin/qty mit delta). */
+async function stepQty(code, delta) {
+  const r = await api("/api/admin/qty", { barcode: code, delta, user_id: webUserId() });
+  if (!r.ok) msg("entryMsg", r.data.error || "Stückzahl nicht gespeichert", false);
+  await loadItems(true);
+}
+
 $("itemList").addEventListener("keydown", (e) => {
-  const i = e.target.closest("input.noteinput");
+  const i = e.target.closest("input.cell");
   if (!i) return;
-  if (e.key === "Enter") { e.preventDefault(); saveNote(i); }
+  if (e.key === "Enter") { e.preventDefault(); saveCell(i); }
   if (e.key === "Escape") { i.value = i.dataset.orig; i.blur(); }   // Änderung verwerfen
 });
 // Feld verlassen (Klick daneben, Tab) speichert ebenfalls
 $("itemList").addEventListener("focusout", (e) => {
-  const i = e.target.closest("input.noteinput");
-  if (i && !rendering) saveNote(i);
+  const i = e.target.closest("input.cell");
+  if (i && !rendering) saveCell(i);
 });
 $("itemList").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-out]");
   if (b) busy(b, () => webScan(b.dataset.out));
+  const q = e.target.closest("button[data-qd]");
+  if (q) busy(q, () => stepQty(q.dataset.code, Number(q.dataset.qd)));
 });
 
 // ---------- Benutzer ----------

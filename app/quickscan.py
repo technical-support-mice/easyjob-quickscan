@@ -46,7 +46,7 @@ import badges
 import qr
 from easyjob import EasyjobClient, OK, UNKNOWN, check_connection
 from settings import Settings
-from store import NOTE_MAX, Store
+from store import NOTE_MAX, QTY_MAX, Store
 
 log = logging.getLogger("quickscan")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -350,6 +350,34 @@ class Quickscan:
             if not self.store.set_note(str(barcode or ""), text, user):
                 return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
         return 200, {"ok": True, "note": text}
+
+    def set_qty(self, barcode, delta=None, qty=None, web_user=None):
+        """Stückzahl eines Listeneintrags ändern (POST /api/qty, /api/admin/qty):
+        delta = +1/-1 von den Plus-/Minus-Knöpfen oder qty = eingetippte Zahl.
+        Das Ergebnis bleibt zwischen 1 und QTY_MAX – Minus bei 1 tut nichts,
+        ausgetragen wird weiter per Scan. Im Protokoll steht der Benutzer wie bei
+        set_note(). Rückgabe (HTTP-Status, Antwort)."""
+        try:
+            delta = None if delta in (None, "") else int(delta)
+            qty = None if qty in (None, "") else int(qty)
+        except (TypeError, ValueError):
+            return 400, {"error": "Stückzahl muss eine ganze Zahl sein"}
+        if (delta is None) == (qty is None):
+            return 400, {"error": "delta oder qty angeben"}
+        code = str(barcode or "")
+        with self.lock:
+            if web_user is not None:
+                user = web_user or WEB_USER
+            else:
+                self.activity += 1
+                self._expire_user()
+                user = self.user["name"] if self.user else None
+            cur = self.store.qty_of(code)
+            if cur is None:
+                return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
+            new = max(1, min(QTY_MAX, cur + delta if delta is not None else qty))
+            self.store.set_qty(code, new, user)
+        return 200, {"ok": True, "qty": new}
 
     def web_user(self, data):
         """Name, unter dem eine Eingabe über das Webinterface gespeichert wird:
@@ -740,6 +768,7 @@ class Quickscan:
 #   POST /api/clear             Liste leeren        – nur vom Pi selbst*
 #   POST /api/user/logout       Benutzer abmelden   – nur vom Pi selbst*
 #   POST /api/note              {"barcode","note"} Notiz setzen – nur vom Pi selbst* **
+#   POST /api/qty               {"barcode","delta"|"qty"} Stückzahl – nur vom Pi selbst* **
 #   GET  /api/admin/session     angemeldet?
 #   POST /api/admin/login       {"password": "..."} -> Cookie qs_admin
 #   POST /api/admin/logout
@@ -755,9 +784,10 @@ class Quickscan:
 #   GET  /admin/ausweise?ids=…  Druckseite Ausweise    (Anmeldung nötig)
 #   POST /api/admin/scan        {"barcode","user_id"} Barcode eintragen (Anmeldung nötig)
 #   POST /api/admin/note        {"barcode","note","user_id"} Notiz   (Anmeldung nötig)
+#   POST /api/admin/qty         {"barcode","delta"|"qty","user_id"} Stückzahl (Anmeldung nötig)
 #   * außer ALLOW_REMOTE_SCAN=1
 #   ** von einem anderen Rechner auch mit Admin-Anmeldung (Cookie): dann wie
-#      /api/admin/scan bzw. /api/admin/note (Webinterface, Name aus user_id)
+#      /api/admin/scan, /api/admin/note bzw. /api/admin/qty (Webinterface, Name aus user_id)
 # POST-Anfragen müssen JSON sein (Schutz gegen CSRF über fremde Webseiten).
 CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
                  ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
@@ -867,10 +897,11 @@ def make_handler(app):
 
             if not app.cfg.allow_remote_scan and self.client_address[0] not in LOCAL:
                 # Liste im PC-Browser: Barcode und Notiz gehen mit Admin-Anmeldung
-                if path in ("/api/scan", "/api/note") and self._is_admin():
+                web_paths = ("/api/scan", "/api/note", "/api/qty")
+                if path in web_paths and self._is_admin():
                     return self._web_entry(path, data)
                 return self._send(403, {"error": "nur vom Pi selbst erlaubt",
-                                        "login": path in ("/api/scan", "/api/note")})
+                                        "login": path in web_paths})
             if path == "/api/scan":
                 return self._send(200, app.scan(str(data.get("barcode", ""))))
             if path == "/api/clear":
@@ -881,11 +912,14 @@ def make_handler(app):
                 return self._send(200, {"ok": app.user_logout()})
             if path == "/api/note":
                 return self._send(*app.set_note(data.get("barcode"), data.get("note")))
+            if path == "/api/qty":
+                return self._send(*app.set_qty(data.get("barcode"), data.get("delta"), data.get("qty")))
             self._send(404, {"error": "not found"})
 
         def _web_entry(self, path, data):
-            """Barcode oder Notiz über das Webinterface (PC-Browser, Admin-Anmeldung
-            geprüft). Gespeichert unter dem gewählten Benutzer (user_id) oder WEB_USER."""
+            """Barcode, Notiz oder Stückzahl über das Webinterface (PC-Browser,
+            Admin-Anmeldung geprüft). Gespeichert unter dem gewählten Benutzer
+            (user_id) oder WEB_USER."""
             user = app.web_user(data)
             if user is None:
                 return self._send(400, {"error": "Benutzer gibt es nicht (mehr) – Seite neu laden"})
@@ -894,6 +928,9 @@ def make_handler(app):
                 log.info("Webinterface (%s, %s): %s %s", self.client_address[0], user,
                          res.get("result"), res.get("barcode", ""))
                 return self._send(200, res)
+            if path.endswith("qty"):
+                return self._send(*app.set_qty(data.get("barcode"), data.get("delta"),
+                                               data.get("qty"), web_user=user))
             return self._send(*app.set_note(data.get("barcode"), data.get("note"), web_user=user))
 
         def _admin_post(self, path, data):
@@ -939,7 +976,7 @@ def make_handler(app):
                 return self._send(*app.admin_user_add(data))
             if path == "/api/admin/users/delete":
                 return self._send(*app.admin_user_delete(data))
-            if path in ("/api/admin/scan", "/api/admin/note"):
+            if path in ("/api/admin/scan", "/api/admin/note", "/api/admin/qty"):
                 return self._web_entry(path, data)
             self._send(404, {"error": "not found"})
 

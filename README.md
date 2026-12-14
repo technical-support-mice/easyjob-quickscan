@@ -83,10 +83,11 @@ Ganz oben im Admin-Bereich steht die aktuelle **Liste**:
 
 * **Barcode eingeben** und Enter (oder „Übernehmen“) wirkt wie ein Scan am Pi: Steht der Code noch nicht auf der Liste, kommt er dazu (rein), sonst wird er ausgetragen (raus). Das Feld bleibt aktiv, man kann also mehrere Codes nacheinander tippen. Ein USB-Scanner am PC funktioniert hier auch.
 * **Eintragen als:** Name, der in der Spalte „Benutzer“ (Anzeige, CSV, Protokoll) steht, z. B. der eigene. Ohne Auswahl steht dort „Webinterface“. Die Auswahl merkt sich der Browser. Eine Anmeldung per Ausweis ist am PC nicht nötig; die Anmeldung am Pi bleibt davon unberührt.
+* **Stück:** − und + ändern die Menge um 1; man kann die Zahl auch direkt ins Feld tippen (Enter oder Klick daneben speichert).
 * **Notiz:** In jeder Zeile steht ein Notizfeld. Enter oder Klick daneben speichert (das Feld leuchtet kurz grün), Esc verwirft die Änderung, leeres Feld = Notiz löschen. Die Tabelle aktualisiert sich alle 2 Sekunden; was man gerade tippt, bleibt dabei erhalten.
 * **Austragen** nimmt einen Artikel von der Liste (wie ein zweiter Scan).
 
-Auch die normale Liste `http://<IP-des-Pi>:8080/` funktioniert am PC, sobald dieser Browser im Admin-Bereich angemeldet ist: Tastatur-Button oben rechts und Notizfeld gehen dann genauso wie am Touchscreen, nur dass die PC-Tastatur mittippt. Ohne Anmeldung erscheint dort stattdessen ein Hinweis mit Link zum Admin-Bereich. So kann niemand im Netz ohne Passwort etwas auf die Liste setzen.
+Auch die normale Liste `http://<IP-des-Pi>:8080/` funktioniert am PC, sobald dieser Browser im Admin-Bereich angemeldet ist: Tastatur-Button oben rechts, Stückzahl und Notizfeld gehen dann genauso wie am Touchscreen, nur dass die PC-Tastatur mittippt. Ohne Anmeldung erscheint dort stattdessen ein Hinweis mit Link zum Admin-Bereich. So kann niemand im Netz ohne Passwort etwas auf die Liste setzen.
 
 ## Bedienung
 
@@ -102,10 +103,13 @@ Auch die normale Liste `http://<IP-des-Pi>:8080/` funktioniert am PC, sobald die
 | Artikel scannen, ohne angemeldet zu sein (wenn Anmeldung Pflicht) | rot „Nicht angemeldet“, tiefer Ton, **nichts wird gebucht** |
 | Tastatur-Button oben rechts antippen | **Barcode von Hand eingeben**, „Übernehmen“ wirkt wie ein Scan |
 | Artikel antippen, dann ins Feld „Notiz“ tippen | **Notiz** schreiben, „Speichern“ – sie steht danach unter dem Artikel |
+| Artikel antippen, dann **−** / **+** | **Stückzahl** um 1 ändern; die Zahl antippen = Stückzahl eintippen |
 
 **Bildschirmtastatur:** Für die Eingabe von Hand und die Notizen bringt die Anzeige eine eigene Tastatur mit (deutsches Layout mit Umlauten). ⇧ schreibt den nächsten Buchstaben groß, zweimal schnell ⇧ ist die Feststelltaste, „?123“ schaltet auf Ziffern und Sonderzeichen. „Leeren“ löscht den ganzen Text, „Abbrechen“ schließt ohne zu speichern. Eine angeschlossene echte Tastatur tippt bewusst nicht in diese Felder, weil der Barcode-Scanner auch eine Tastatur ist und sonst in die Notiz schreiben würde.
 
 **Notizen:** Tippt man einen Artikel an, erscheint unter der Zeile neben dem QR-Code ein Feld „Notiz“ (z. B. „an Halle 3 verliehen“). Antippen öffnet die Tastatur, „Speichern“ speichert, „Notiz löschen“ entfernt sie. Die Notiz steht kleiner unter dem Artikelnamen, in der CSV-Liste (Spalte „Notiz“), im Archiv und im Protokoll. Wird der Artikel ausgetragen, steht die Notiz noch in der Zeile „raus“ des Protokolls. Höchstens 200 Zeichen.
+
+**Stückzahl:** Die Spalte „Stück“ zeigt bei jedem Eintrag die Menge, beim Scannen ist sie 1 (mehr als 1 steht gelb und fett da). Für Artikel, die mehrfach mitgehen (z. B. Kabel, Truss), den Artikel antippen: Unter der Zeile steht links „Stück − 1 +“. **+** und **−** ändern die Zahl sofort um 1; tippt man auf die Zahl selbst, öffnet sich die Bildschirmtastatur, dort die Menge eintippen und „Übernehmen“. Erlaubt sind 1 bis 9999, Minus bei 1 tut nichts. Ausgetragen wird ein Artikel weiterhin durch einen zweiten Scan, und zwar mit der ganzen Menge. Die Stückzahl steht in der CSV-Liste (Spalte „Anzahl“) und im Protokoll (Zeile „anzahl“ bei jeder Änderung, bei „raus“ die Menge beim Austragen).
 
 **Barcode von Hand eingeben:** Der kleine Tastatur-Button ganz rechts oben öffnet ein Eingabefeld, z. B. für ein unlesbares Etikett. „Übernehmen“ verarbeitet den Code genau wie einen Scan: 1× rein, 2× raus, und mit Benutzer-Anmeldung nur, wenn jemand angemeldet ist.
 
@@ -131,13 +135,13 @@ Im Windows-Explorer `\\<IP-des-Pi>\quickscan` öffnen, am Mac `smb://<IP-des-Pi>
 
 | Datei | Inhalt |
 |---|---|
-| `quickscan_liste.csv` | **aktuelle Liste**: `Barcode;Artikel;Gescannt_am;Status;Benutzer;Notiz` |
-| `protokoll.csv` | jeder Scan mit Zeit, Aktion, Benutzer und Notiz (rein/raus/geleert/angemeldet/abgemeldet/abgelehnt/notiz) |
+| `quickscan_liste.csv` | **aktuelle Liste**: `Barcode;Artikel;Gescannt_am;Status;Benutzer;Notiz;Anzahl` |
+| `protokoll.csv` | jeder Scan mit Zeit, Aktion, Benutzer, Notiz und Anzahl (rein/raus/geleert/angemeldet/abgemeldet/abgelehnt/notiz/anzahl) |
 | `archiv/liste_JJJJ-MM-TT_HHMMSS.csv` | Stand der Liste bei jedem Leeren |
 
 Die CSV-Dateien sind mit Semikolon getrennt und UTF-8 kodiert, sie öffnen sich in Excel direkt richtig.
 
-**Ablauf zum Nachbuchen:** `quickscan_liste.csv` öffnen und die Artikel in easyjob buchen. Danach `QUICKSCAN-LEEREN` scannen.
+**Ablauf zum Nachbuchen:** `quickscan_liste.csv` öffnen und die Artikel in easyjob buchen, bei Mengenartikeln mit der Zahl aus der Spalte „Anzahl“. Danach `QUICKSCAN-LEEREN` scannen.
 
 ## Konfiguration
 

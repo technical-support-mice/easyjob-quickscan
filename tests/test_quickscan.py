@@ -123,7 +123,7 @@ class QuickscanTest(unittest.TestCase):
         # Doppel-Lesung: derselbe Code direkt nochmal innerhalb DEBOUNCE_SECONDS wird ignoriert
         self.assertEqual(self.scan("4001")["result"], "ignored")
         rows = self.csv_rows()
-        self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer", "Notiz"])
+        self.assertEqual(rows[0], ["Barcode", "Artikel", "Gescannt_am", "Status", "Benutzer", "Notiz", "Anzahl"])
         self.assertEqual({r[0] for r in rows[1:]}, {"@si1", "9999"})
         log = self.csv_rows("protokoll.csv")
         self.assertEqual([r[1] for r in log[1:]], ["rein", "rein", "rein", "raus"])
@@ -474,7 +474,7 @@ class QuickscanTest(unittest.TestCase):
         time.sleep(0.6)
         self.assertEqual(self.scan("4001")["result"], "removed")
         log = self.csv_rows("protokoll.csv")
-        self.assertEqual(log[0][-1], "Notiz")
+        self.assertEqual(log[0][5], "Notiz")
         actions = [(r[1], r[5]) for r in log[1:]]
         self.assertIn(("notiz", "Halle 3 Regal 7"), actions)
         self.assertIn(("notiz gelöscht", ""), actions)
@@ -553,6 +553,44 @@ class QuickscanTest(unittest.TestCase):
 
         # am Pi selbst gilt weiter die Ausweis-Pflicht
         self.assertEqual(self.scan("4004")["result"], "rejected")
+
+    def test_quantity(self):
+        """Stückzahl: Plus/Minus (delta) und eingetippte Zahl (qty), begrenzt auf 1..9999;
+        steht in /api/state, CSV (Spalte Anzahl) und Protokoll (anzahl, raus)."""
+        self.scan("4001")
+        self.assertEqual(self.items_settled()["4001"]["qty"], 1)
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "delta": 1})[1], {"ok": True, "qty": 2})
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "delta": -1})[1]["qty"], 1)
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "delta": -1})[1]["qty"], 1)  # nie unter 1
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "qty": "12"})[1]["qty"], 12)
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "qty": 0})[1]["qty"], 1)
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "qty": 123456})[1]["qty"], 9999)
+        self.assertEqual(self.post("/api/qty", {"barcode": "4001", "qty": 25})[1]["qty"], 25)
+        for bad in ({"qty": "zwei"}, {}, {"qty": 2, "delta": 1}):
+            self.assertEqual(self.post("/api/qty", {"barcode": "4001", **bad})[0], 400)
+        self.assertEqual(self.post("/api/qty", {"barcode": "weg", "delta": 1})[0], 404)
+        self.assertEqual(self.state()["items"][0]["qty"], 25)
+        rows = self.csv_rows()
+        self.assertEqual(rows[0][-1], "Anzahl")
+        self.assertEqual({r[0]: r for r in rows[1:]}["4001"][6], "25")
+
+        # vom PC: nur mit Admin-Anmeldung
+        self.assertEqual(self.remote("POST", "/api/qty", {"barcode": "4001", "delta": 1})[1]["login"], True)
+        _, cookie = self.login()
+        self.assertEqual(self.remote("POST", "/api/qty", {"barcode": "4001", "delta": 1}, cookie)[1]["qty"], 26)
+        self.assertEqual(self.post("/api/admin/qty", {"barcode": "4001", "delta": 1})[0], 401)
+        code, data, _ = self.post("/api/admin/qty", {"barcode": "4001", "qty": 30}, cookie)
+        self.assertEqual((code, data["qty"]), (200, 30))
+
+        time.sleep(0.6)
+        self.assertEqual(self.scan("4001")["result"], "removed")
+        log = self.csv_rows("protokoll.csv")
+        self.assertEqual(log[0][-1], "Anzahl")
+        entries = [(r[1], r[4], r[6]) for r in log[1:]]
+        self.assertEqual(entries[0], ("rein", "", "1"))
+        self.assertEqual([e[2] for e in entries if e[0] == "anzahl"], ["2", "1", "12", "1", "9999", "25", "26", "30"])
+        self.assertIn(("anzahl", "Webinterface", "30"), entries)
+        self.assertEqual(entries[-1], ("raus", "", "30"))
 
     def test_standby_setting_and_activity(self):
         """Display-Standby: Standard 10 min, 0 = nie, auf 240 begrenzt; jeder Scan zählt

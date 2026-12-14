@@ -36,6 +36,7 @@ post("/api/admin/users", {"name":"Erika Musterfrau","barcode":ERIKA}, ck)
 scan(ERIKA); time.sleep(0.3)
 for c in ["12345678","4002"]:
     scan(c); time.sleep(0.3)
+post("/api/qty", {"barcode": "12345678", "qty": 4})   # Mengenartikel: 4 Stück
 scan(MAX); time.sleep(0.3)
 for c in ["9999","@si1","BT@si658"]:
     scan(c); time.sleep(0.3)
