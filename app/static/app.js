@@ -28,6 +28,7 @@
  *      steht dann kleiner unter dem Artikelnamen und in der CSV.
  *      Links daneben die Stückzahl mit − und + (POST /api/qty, changeQty());
  *      Antippen der Zahl öffnet die Tastatur zum Eintippen (startQtyEdit()).
+ *      Bei Anmeldepflicht nur für angemeldete Benutzer (qtyLocked()).
  *      Die Spalte "Stück" der Liste zeigt die Zahl immer an.
  *   8. Liste im Browser eines PCs (Webinterface): /api/state meldet "edit".
  *      "web" (PC mit Admin-Anmeldung) -> Barcode von Hand und Notizen gehen
@@ -479,10 +480,11 @@ function noteEditor(it) {
     <div class="notefield" id="noteField">${fieldHtml(val, noteEditing, "Hier tippen, um eine Notiz zu schreiben")}</div>${del}</div>`;
 }
 
-/** Stückzahl der aufgeklappten Zeile: − Zahl +  (Zahl antippen = eintippen). */
+/** Stückzahl der aufgeklappten Zeile: − Zahl +  (Zahl antippen = eintippen).
+ *  Gesperrt (blass) bei Anmeldepflicht ohne Anmeldung – Antippen zeigt den Hinweis. */
 function qtyEditor(it) {
   const val = qtyEditing ? fieldHtml(qtyDraft, true, "") : String(it.qty);
-  return `<span class="notelbl">Stück</span><div class="qtyctl${qtyEditing ? " editing" : ""}">
+  return `<span class="notelbl">Stück</span><div class="qtyctl${qtyEditing ? " editing" : ""}${qtyLocked() ? " locked" : ""}">
     <button type="button" class="qbtn" id="qtyMinus" aria-label="weniger"${it.qty <= 1 && !qtyEditing ? " disabled" : ""}>−</button>
     <div class="qtyval" id="qtyVal">${val}</div>
     <button type="button" class="qbtn" id="qtyPlus" aria-label="mehr">+</button></div>`;
@@ -548,11 +550,22 @@ async function saveNote(text) {
 // qtyDraft hält die getippten Ziffern (andere Zeichen werden ignoriert).
 let qtyEditing = false, qtyDraft = "";
 
+/** Stückzahl ändern nur angemeldet: am Pi bei Anmeldepflicht ohne angemeldeten
+ *  Benutzer gesperrt (vom PC zählt die Admin-Anmeldung, das prüft der Server). */
+function qtyLocked() {
+  return editMode === "pi" && !!lastState && lastState.require_user && !lastState.user;
+}
+function qtyNeedLogin() {
+  showBanner("unknown", "Stückzahl ändern: bitte zuerst Benutzer-Ausweis scannen");
+  beep([330, 260, 200], 0.15);
+}
+
 /** POST /api/qty mit {delta} oder {qty}; danach Liste neu laden. */
 async function changeQty(change) {
   const code = openCode;
   if (!code) return;
   if (editMode === "login") { showLoginHint(); return; }
+  if (qtyLocked()) { qtyNeedLogin(); restartQrTimer(); return; }
   if (qtyEditing) { qtyEditing = false; OSK.close(); }
   restartQrTimer();
   try {
@@ -563,7 +576,8 @@ async function changeQty(change) {
       body: JSON.stringify(body),
     });
     const data = await r.json().catch(() => ({}));
-    if (webError(r, data, "Stückzahl ändern geht nur direkt am Pi – hier nur Anzeige")) { /* Meldung steht */ }
+    if (r.status === 403 && data.need_user) qtyNeedLogin();   // inzwischen abgemeldet
+    else if (webError(r, data, "Stückzahl ändern geht nur direkt am Pi – hier nur Anzeige")) { /* Meldung steht */ }
     else if (r.status === 404) showBanner("unknown", "Stückzahl nicht gespeichert: Artikel ist nicht mehr auf der Liste");
   } catch (_) {
     showBanner("unknown", "Server nicht erreichbar – Stückzahl nicht gespeichert");
@@ -576,6 +590,7 @@ function startQtyEdit() {
   const it = currentItem();
   if (!it || qtyEditing) return;
   if (editMode === "login") { showLoginHint(); return; }
+  if (qtyLocked()) { qtyNeedLogin(); restartQrTimer(); return; }
   noteEditing = false;
   qtyEditing = true;
   qtyDraft = "";

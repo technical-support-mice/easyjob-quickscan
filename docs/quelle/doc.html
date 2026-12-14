@@ -146,7 +146,7 @@ figcaption { font-size: 8.5pt; color: #66717f; margin-top: 3pt; }
   <h3>Was das System macht</h3>
   <ul>
     <li><b>1× scannen = rein, 2× scannen = raus.</b> Es gibt keine Rückfragen und keine Dialoge.</li>
-    <li><b>Benutzer-Anmeldung per Ausweis.</b> Zuerst den eigenen Benutzer-Ausweis scannen, dann die Artikel. Jeder Eintrag merkt sich, wer ihn gescannt hat (Anzeige und CSV). Die Ausweise werden im Admin-Bereich erzeugt und gedruckt.</li>
+    <li><b>Benutzer-Anmeldung per Ausweis.</b> Zuerst den eigenen Benutzer-Ausweis scannen, dann die Artikel. Jeder Eintrag zeigt, wer ihn zuletzt gescannt oder geändert hat (Anzeige und CSV). Die Ausweise werden im Admin-Bereich erzeugt und gedruckt.</li>
     <li><b>Nur lesender Zugriff auf easyjob.</b> Der Pi fragt ausschließlich den Artikelnamen zum Barcode ab. In easyjob wird nichts gebucht, reserviert oder verändert.</li>
     <li><b>CSV-Datei auf einer Netzwerkfreigabe.</b> Die aktuelle Liste liegt jederzeit als <code>quickscan_liste.csv</code> auf der Freigabe <code>\\&lt;IP-des-Pi&gt;\quickscan</code>. Daraus wird später in easyjob nachgebucht.</li>
     <li><b>Robust bei Ausfällen.</b> Ist easyjob nicht erreichbar, läuft die Liste weiter. Bekannte Namen kommen aus einem Cache, fehlende Namen werden automatisch nachgeladen, sobald easyjob wieder da ist.</li>
@@ -293,9 +293,9 @@ sudo bash install.sh</code></pre>
   <p>Links in jeder Zeile stehen <b>Wochentag, Datum und Uhrzeit</b> des Scans (z. B. „Do 10.12. 08:14“), damit man sieht, seit wann ein Artikel draußen ist. Passen nicht alle Einträge auf den Bildschirm, lässt sich die Liste mit dem Finger nach oben und unten <b>scrollen</b> (oder mit dem Mausrad). Bei jedem neuen Scan und nach einer Minute ohne Berührung springt sie wieder nach oben zu den neuesten Einträgen.</p>
 
   <h3>Benutzer-Anmeldung</h3>
-  <p>Sobald im Admin-Bereich Benutzer angelegt sind (Kapitel 5), meldet man sich vor dem Scannen mit seinem <b>Benutzer-Ausweis</b> an: Ausweis scannen, danach die Artikel. Oben rechts stehen dann der Name und die Zeit bis zur automatischen Abmeldung („noch 1:45“). Jeder Scan setzt diese Zeit neu. Nach der eingestellten Zeit ohne Scan (Standard 2 Minuten) ist man abgemeldet und muss den Ausweis erneut scannen. Ein anderer Ausweis wechselt direkt den Benutzer. Abmelden: eigenen Ausweis erneut scannen oder „Abmelden“ antippen.</p>
+  <p>Sobald im Admin-Bereich Benutzer angelegt sind (Kapitel 5), meldet man sich vor dem Scannen mit seinem <b>Benutzer-Ausweis</b> an: Ausweis scannen, danach die Artikel. Oben rechts stehen dann der Name und die Zeit bis zur automatischen Abmeldung („noch 1:45“). Jeder Scan setzt diese Zeit neu. Nach der eingestellten Zeit ohne Scan (Standard 2 Minuten) ist man abgemeldet und muss den Ausweis erneut scannen. Ein anderer Ausweis wechselt direkt den Benutzer. Abmelden: eigenen Ausweis erneut scannen oder „Abmelden“ antippen. In der Spalte „Benutzer“ steht, wer den Eintrag <b>zuletzt geändert</b> hat (gescannt, Stückzahl, Notiz); jede einzelne Änderung steht mit Namen im Protokoll.</p>
   <figure>
-    <img src="anzeige-anmelden.png" style="width:72%" alt="Nicht angemeldet">
+    <img src="anzeige-anmelden.png" style="width:64%" alt="Nicht angemeldet">
     <figcaption>Abbildung 3: Niemand angemeldet. Das gelbe Banner fordert zum Scannen des Ausweises auf; Artikel-Scans werden bis dahin abgelehnt.</figcaption>
   </figure>
   <p>Ist im Admin-Bereich „Anmeldung erforderlich“ ausgeschaltet, ist die Anmeldung freiwillig: Ohne Anmeldung bleibt die Spalte „Benutzer“ leer.</p>
@@ -306,7 +306,7 @@ sudo bash install.sh</code></pre>
   <h3>Touchscreen oder Maus: QR-Code eines Artikels anzeigen</h3>
   <p>Tippt oder klickt man in der Liste auf einen Artikel, wird seine Zeile etwas höher und hervorgehoben, und rechts im Feld „Barcode“ erscheint sein QR-Code, etwa 5 × 5 cm groß. So lässt er sich z. B. mit einem Handscanner oder Handy abscannen, ohne das Etikett suchen zu müssen. Er verschwindet durch erneutes Antippen der Zeile, nach 30 Sekunden oder beim nächsten Scan. Die Größe lässt sich im Admin-Bereich einstellen (Kapitel 5).</p>
   <figure>
-    <img src="anzeige-qr.png" style="width:50%" alt="QR-Code">
+    <img src="anzeige-qr.png" style="width:46%" alt="QR-Code">
     <figcaption>Abbildung 4: Nach dem Antippen eines Artikels erscheint der QR-Code rechts im Feld „Barcode“, darunter das Notizfeld. Der QR-Code enthält genau den Barcode (hier <code>BT@si658</code>).</figcaption>
   </figure>
   <p>Der QR-Code wird auf dem Pi selbst erzeugt, es wird kein Internet und keine Zusatzsoftware gebraucht. Zoomen mit zwei Fingern, seitliches Wischen und das Kontextmenü bei langem Drücken sind im Vollbild abgeschaltet; nur das Scrollen der Liste ist erlaubt. Ob der Touchscreen erkannt wird, zeigt die Diagnose unter „Scanner / Eingabegeräte“.</p>
@@ -319,12 +319,12 @@ sudo bash install.sh</code></pre>
   </figure>
 
   <h3>Stückzahl</h3>
-  <p>Die Spalte <b>„Stück“</b> zeigt bei jedem Eintrag die Menge; beim Scannen ist sie 1, mehr als 1 steht gelb und fett da. Für Artikel, die mehrfach mitgehen (Kabel, Truss …), den Artikel antippen: Unter der Zeile steht links <b>„Stück − 1 +“</b>. <b>+</b> und <b>−</b> ändern die Zahl sofort um 1. Tippt man auf die Zahl selbst, öffnet sich die Bildschirmtastatur: Menge eintippen, „Übernehmen“. Erlaubt sind 1 bis 9999, Minus bei 1 tut nichts. Ausgetragen wird weiterhin mit einem zweiten Scan, und zwar mit der ganzen Menge. Die Stückzahl steht in der CSV-Liste (Spalte „Anzahl“) und im Protokoll.</p>
+  <p>Die Spalte <b>„Stück“</b> zeigt bei jedem Eintrag die Menge; beim Scannen ist sie 1, mehr als 1 steht gelb und fett da. Für Artikel, die mehrfach mitgehen (Kabel, Truss …), den Artikel antippen: Unter der Zeile steht links <b>„Stück − 1 +“</b>. <b>+</b> und <b>−</b> ändern die Zahl sofort um 1. Tippt man auf die Zahl selbst, öffnet sich die Bildschirmtastatur: Menge eintippen, „Übernehmen“. Erlaubt sind 1 bis 9999, Minus bei 1 tut nichts. Ist die Anmeldung Pflicht, darf nur ein angemeldeter Benutzer die Stückzahl ändern; ohne Anmeldung sind − und + blass und Antippen zeigt „bitte zuerst Benutzer-Ausweis scannen“. Ausgetragen wird weiterhin mit einem zweiten Scan, und zwar mit der ganzen Menge. Die Stückzahl steht in der CSV-Liste (Spalte „Anzahl“) und im Protokoll.</p>
 
   <h3>Barcode von Hand eingeben</h3>
   <p>Ist ein Etikett unlesbar, tippt man den Barcode ein: kleiner <b>Tastatur-Button ganz rechts oben</b> → Code eintippen → <b>„Übernehmen“</b>. Der Code wird genau wie ein Scan verarbeitet (1× rein, 2× raus; mit Benutzer-Anmeldung nur, wenn jemand angemeldet ist). Tippen neben das Fenster oder „Abbrechen“ schließt es. Am PC geht das im Admin-Bereich (Kapitel 5).</p>
   <figure>
-    <img src="anzeige-eingabe.png" style="width:52%" alt="Eingabe von Hand">
+    <img src="anzeige-eingabe.png" style="width:48%" alt="Eingabe von Hand">
     <figcaption>Abbildung 6: Barcode von Hand eingeben.</figcaption>
   </figure>
 

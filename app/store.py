@@ -8,8 +8,9 @@ Datenbank: DATA_DIR/quickscan.db (Standard /var/lib/quickscan/quickscan.db)
     log    – jede Aktion            id, ts, action, barcode, name, user, note, qty
     users  – Benutzer (Ausweise)    id (PK), name, barcode (eindeutig), created
     meta   – interne Versionen      key (PK), value   (z. B. cache_version)
-Die Spalte ``user`` enthält den Namen des Benutzers, der beim Scannen
-angemeldet war (leer = niemand angemeldet), ``note`` die Notiz, die man am
+Die Spalte ``user`` enthält den Namen des Benutzers, der den Eintrag zuletzt
+geändert hat – Scan, Stückzahl oder Notiz (leer = niemand angemeldet; eine
+Änderung ohne bekannten Benutzer lässt den Namen stehen), ``note`` die Notiz, die man am
 Touchscreen zu einem Eintrag schreiben kann (höchstens NOTE_MAX Zeichen),
 ``qty`` die Stückzahl (1 bis QTY_MAX, per Plus/Minus änderbar; leer = 1).
 Ältere Datenbanken bekommen die Spalten beim Start automatisch (_migrate_columns).
@@ -179,7 +180,9 @@ class Store:
             row = self.db.execute("SELECT name FROM items WHERE barcode=?", (barcode,)).fetchone()
             if not row:
                 return False
-            self.db.execute("UPDATE items SET note=? WHERE barcode=?", (note or None, barcode))
+            # user: wer zuletzt geändert hat (ohne bekannten Benutzer bleibt der alte Name)
+            self.db.execute("UPDATE items SET note=?, user=COALESCE(?, user) WHERE barcode=?",
+                            (note or None, user or None, barcode))
             self._log("notiz" if note else "notiz gelöscht", barcode, row[0], user, note)
             self._changed()
             return True
@@ -194,14 +197,16 @@ class Store:
         """Stückzahl eines Listeneintrags setzen (1..QTY_MAX, Aufrufer prüft).
         Rückgabe (Name, bisherige Stückzahl) oder None, wenn der Eintrag fehlt.
         Ins Protokoll kommt eine Zeile „anzahl“ mit der neuen Stückzahl – nur wenn
-        sie sich wirklich ändert."""
+        sie sich wirklich ändert; dann steht user auch als „zuletzt geändert von“
+        in der Zeile."""
         with self.lock:
             row = self.db.execute("SELECT name, qty FROM items WHERE barcode=?", (barcode,)).fetchone()
             if not row:
                 return None
             old = row[1] or 1
             if qty != old:
-                self.db.execute("UPDATE items SET qty=? WHERE barcode=?", (qty, barcode))
+                self.db.execute("UPDATE items SET qty=?, user=COALESCE(?, user) WHERE barcode=?",
+                                (qty, user or None, barcode))
                 self._log("anzahl", barcode, row[0], user, qty=qty)
                 self._changed()
             return row[0], old

@@ -149,7 +149,7 @@ Felder von `/api/state`: `version`, `title`, `show_cursor`, `qr_size_cm`, `stand
 
 | Tabelle | Spalten | Zweck |
 |---|---|---|
-| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user`, `note`, `qty` | aktuelle Liste; `user` = Name des angemeldeten Benutzers, `note` = Notiz, `qty` = Stückzahl (leer = 1) |
+| `items` | `barcode` (PK), `name`, `status`, `scanned_at`, `user`, `note`, `qty` | aktuelle Liste; `user` = wer zuletzt geändert hat (Scan, Stückzahl, Notiz; `COALESCE`: ohne bekannten Benutzer bleibt der alte Name), `note` = Notiz, `qty` = Stückzahl (leer = 1) |
 | `cache` | `barcode` (PK), `name`, `updated_at` | Artikelnamen, damit es auch offline Namen gibt |
 | `log` | `id`, `ts`, `action`, `barcode`, `name`, `user`, `note`, `qty` | jede Aktion (rein, raus, geleert, korrigiert, angemeldet, abgemeldet, abgelehnt, notiz, anzahl, Benutzer angelegt/gelöscht); bei „raus“ stehen die letzte Notiz und die Stückzahl mit drin, bei „rein“ 1, bei „anzahl“ die neue Zahl |
 | `users` | `id` (PK), `name`, `barcode` (eindeutig, Groß-/Kleinschreibung egal), `created` | Benutzer mit Ausweis-Barcode |
@@ -274,7 +274,7 @@ Eingabe von Hand: Button `#manualBtn` → `openManual()` zeigt `#manual` und die
 
 ### Stückzahl
 
-Spalte `items.qty` (beim Scannen 1). `Quickscan.set_qty(barcode, delta, qty)` nimmt entweder `delta` (Knöpfe − / +) oder `qty` (eingetippt), begrenzt auf 1…`QTY_MAX` (9999, `store.py`) und ruft `Store.set_qty()`; das schreibt nur bei einer echten Änderung eine Protokollzeile „anzahl“. Gerechnet wird unter `self.lock`, schnelle Doppeltipper gehen also nicht verloren. Ein zweiter Scan trägt den Eintrag mit der ganzen Menge aus (Zeile „raus“ mit Anzahl). Anzeige (`app.js`): Spalte `td.qty` (Klasse `many` ab 2), in der aufgeklappten Zeile `qtyEditor()` mit `#qtyMinus`, `#qtyVal`, `#qtyPlus` → `changeQty({delta})`; `#qtyVal` antippen → `startQtyEdit()` (Bildschirmtastatur, nur Ziffern zählen, `qtyDraft`) → `changeQty({qty})`. Notiz- und Stückzahl-Eingabe schließen sich gegenseitig. Admin (`admin.js`): Feld `input.cell.qtyinput` (`data-kind="qty"`) mit Knöpfen `button.qb[data-qd]` → `stepQty()` bzw. `saveCell()`. CSV und Protokoll haben die Spalte „Anzahl“ ganz hinten.
+Spalte `items.qty` (beim Scannen 1). `Quickscan.set_qty(barcode, delta, qty)` nimmt entweder `delta` (Knöpfe − / +) oder `qty` (eingetippt), begrenzt auf 1…`QTY_MAX` (9999, `store.py`) und ruft `Store.set_qty()`; das schreibt nur bei einer echten Änderung eine Protokollzeile „anzahl“. Am Pi gilt wie beim Scannen die Anmeldepflicht (`require_user()`): ohne angemeldeten Benutzer 403 mit `need_user` und Protokollzeile „anzahl abgelehnt (nicht angemeldet)“; eine Änderung verlängert die Anmeldung. Vom PC zählt die Admin-Sitzung. Die Anzeige sperrt die Knöpfe schon vorher (`qtyLocked()`, Klasse `locked`). Gerechnet wird unter `self.lock`, schnelle Doppeltipper gehen also nicht verloren. Ein zweiter Scan trägt den Eintrag mit der ganzen Menge aus (Zeile „raus“ mit Anzahl). Anzeige (`app.js`): Spalte `td.qty` (Klasse `many` ab 2), in der aufgeklappten Zeile `qtyEditor()` mit `#qtyMinus`, `#qtyVal`, `#qtyPlus` → `changeQty({delta})`; `#qtyVal` antippen → `startQtyEdit()` (Bildschirmtastatur, nur Ziffern zählen, `qtyDraft`) → `changeQty({qty})`. Notiz- und Stückzahl-Eingabe schließen sich gegenseitig. Admin (`admin.js`): Feld `input.cell.qtyinput` (`data-kind="qty"`) mit Knöpfen `button.qb[data-qd]` → `stepQty()` bzw. `saveCell()`. CSV und Protokoll haben die Spalte „Anzahl“ ganz hinten.
 
 ### Webinterface: Barcode und Notiz vom PC
 

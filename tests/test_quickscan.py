@@ -541,11 +541,12 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual(code, 200)
 
         items = self.items_settled()
-        self.assertEqual((items["4001"]["user"], items["4001"]["note"]), ("Webinterface", "Halle 2"))
+        # Benutzer der Zeile = wer zuletzt geändert hat (Notiz von Eva)
+        self.assertEqual((items["4001"]["user"], items["4001"]["note"]), ("Eva", "Halle 2"))
         self.assertEqual(items["4003"]["note"], "PC")
         self.assertNotIn("4002", items)
         rows = {r[0]: r for r in self.csv_rows()[1:]}
-        self.assertEqual((rows["4001"][4], rows["4001"][5]), ("Webinterface", "Halle 2"))
+        self.assertEqual((rows["4001"][4], rows["4001"][5]), ("Eva", "Halle 2"))
         log = [(r[1], r[2], r[4]) for r in self.csv_rows("protokoll.csv")[1:]]
         for entry in (("rein", "4001", "Webinterface"), ("rein", "4002", "Eva"), ("raus", "4002", "Eva"),
                       ("notiz", "4001", "Eva"), ("notiz", "4003", "Eva")):
@@ -591,6 +592,45 @@ class QuickscanTest(unittest.TestCase):
         self.assertEqual([e[2] for e in entries if e[0] == "anzahl"], ["2", "1", "12", "1", "9999", "25", "26", "30"])
         self.assertIn(("anzahl", "Webinterface", "30"), entries)
         self.assertEqual(entries[-1], ("raus", "", "30"))
+
+    def test_quantity_needs_login_and_last_user(self):
+        """Mit Anmeldepflicht: Stückzahl nur angemeldet (sonst 403 need_user, nichts
+        geändert, Protokoll „abgelehnt“); die Spalte Benutzer zeigt immer, wer den
+        Eintrag zuletzt geändert hat (Scan, Stückzahl, Notiz) – auch in der CSV."""
+        _, cookie = self.login()
+        max_code = self.post("/api/admin/users", {"name": "Max"}, cookie)[1]["user"]["barcode"]
+        self.post("/api/admin/users", {"name": "Eva", "barcode": "MA-1234"}, cookie)
+        self.assertEqual(self.scan(max_code)["result"], "login")
+        self.assertEqual(self.scan("4001")["result"], "added")
+        self.assertEqual(self.scan("ma-1234")["result"], "login")          # Eva übernimmt
+        code, data, _ = self.post("/api/qty", {"barcode": "4001", "delta": 1})
+        self.assertEqual((code, data["qty"]), (200, 2))
+        self.assertEqual(self.items_settled()["4001"]["user"], "Eva")
+        self.assertEqual({r[0]: r for r in self.csv_rows()[1:]}["4001"][4], "Eva")
+        self.post("/api/qty", {"barcode": "4001", "qty": 1})               # Eva: 2 -> 1
+        # Minus bei 1 ändert nichts -> auch der Benutzer bleibt
+        time.sleep(0.6)
+        self.assertEqual(self.scan(max_code)["result"], "login")           # Max
+        self.post("/api/qty", {"barcode": "4001", "delta": -1})
+        self.assertEqual(self.state()["items"][0]["user"], "Eva")
+        self.post("/api/note", {"barcode": "4001", "note": "Saal 1"})
+        self.assertEqual(self.state()["items"][0]["user"], "Max")
+        # abgemeldet: Stückzahl gesperrt, Notiz ohne Anmeldung lässt den Namen stehen
+        self.post("/api/user/logout", {})
+        code, data, _ = self.post("/api/qty", {"barcode": "4001", "delta": 1})
+        self.assertEqual((code, data.get("need_user")), (403, True))
+        self.assertEqual(self.state()["items"][0]["qty"], 1)
+        self.post("/api/note", {"barcode": "4001", "note": "Saal 2"})
+        self.assertEqual(self.state()["items"][0]["user"], "Max")
+        # Webinterface: Admin-Anmeldung genügt, Name aus „Eintragen als“ bzw. „Webinterface“
+        self.assertEqual(self.post("/api/admin/qty", {"barcode": "4001", "qty": 5}, cookie)[1]["qty"], 5)
+        self.assertEqual(self.state()["items"][0]["user"], "Webinterface")
+        log = [(r[1], r[4], r[6]) for r in self.csv_rows("protokoll.csv")[1:]]
+        self.assertIn(("anzahl", "Eva", "2"), log)
+        self.assertIn(("anzahl", "Eva", "1"), log)
+        self.assertNotIn("Max", [u for a, u, q in log if a == "anzahl"])   # Minus bei 1: keine Zeile
+        self.assertIn(("anzahl abgelehnt (nicht angemeldet)", "", ""), log)
+        self.assertIn(("anzahl", "Webinterface", "5"), log)
 
     def test_standby_setting_and_activity(self):
         """Display-Standby: Standard 10 min, 0 = nie, auf 240 begrenzt; jeder Scan zählt

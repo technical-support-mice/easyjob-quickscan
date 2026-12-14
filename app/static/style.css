@@ -128,6 +128,7 @@ tr.detail td { background: #1d2530; padding: .4vh .6vw 1.4vh; border-bottom: 1px
   padding: 0 .6vw; font-size: 3.4vh; font-weight: 700; font-variant-numeric: tabular-nums;
   background: #111418; border: 1px solid #3a424e; border-radius: .8vh; cursor: pointer; }
 .qtyctl.editing .qtyval { border: 2px solid #3d7be0; }
+.qtyctl.locked { opacity: .4; }   /* Anmeldepflicht, niemand angemeldet */
 .notedel { font-size: 2vh; color: #fff; background: #3a424e; border: 0; border-radius: 99px;
   padding: 1.1vh 1.2vw; cursor: pointer; }
 .caret { display: inline-block; width: .2vw; min-width: 2px; height: 1.1em; margin-left: 1px;

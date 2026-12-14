@@ -336,8 +336,9 @@ class Quickscan:
     def set_note(self, barcode, note, web_user=None):
         """Notiz zu einem Listeneintrag (POST /api/note, /api/admin/note).
         Zeilenumbrüche und Steuerzeichen werden zu Leerzeichen, Länge höchstens
-        NOTE_MAX. Im Protokoll steht der am Pi angemeldete Benutzer bzw. bei
-        Eingabe über das Webinterface web_user. Rückgabe (HTTP-Status, Antwort)."""
+        NOTE_MAX. Im Protokoll und als „zuletzt geändert von“ in der Zeile steht
+        der am Pi angemeldete Benutzer bzw. bei Eingabe über das Webinterface
+        web_user (niemand angemeldet = Name bleibt). Rückgabe (HTTP-Status, Antwort)."""
         text = " ".join("".join(c if c.isprintable() else " " for c in str(note or "")).split())
         text = text[:NOTE_MAX]
         with self.lock:
@@ -347,6 +348,8 @@ class Quickscan:
                 self.activity += 1
                 self._expire_user()
                 user = self.user["name"] if self.user else None
+                if self.user:   # Tippen dauert: Anmeldung verlängern
+                    self.user["expires"] = time.time() + self.user_timeout_s()
             if not self.store.set_note(str(barcode or ""), text, user):
                 return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
         return 200, {"ok": True, "note": text}
@@ -355,8 +358,11 @@ class Quickscan:
         """Stückzahl eines Listeneintrags ändern (POST /api/qty, /api/admin/qty):
         delta = +1/-1 von den Plus-/Minus-Knöpfen oder qty = eingetippte Zahl.
         Das Ergebnis bleibt zwischen 1 und QTY_MAX – Minus bei 1 tut nichts,
-        ausgetragen wird weiter per Scan. Im Protokoll steht der Benutzer wie bei
-        set_note(). Rückgabe (HTTP-Status, Antwort)."""
+        ausgetragen wird weiter per Scan. Am Pi braucht es wie beim Scannen eine
+        Anmeldung (sofern require_user()): sonst 403 mit "need_user"; jede Änderung
+        verlängert die Anmeldung. Über das Webinterface zählt die Admin-Anmeldung.
+        Der Benutzer steht danach in der Zeile („zuletzt geändert von“) und im
+        Protokoll. Rückgabe (HTTP-Status, Antwort)."""
         try:
             delta = None if delta in (None, "") else int(delta)
             qty = None if qty in (None, "") else int(qty)
@@ -366,15 +372,21 @@ class Quickscan:
             return 400, {"error": "delta oder qty angeben"}
         code = str(barcode or "")
         with self.lock:
+            cur = self.store.qty_of(code)
+            if cur is None:
+                return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
             if web_user is not None:
                 user = web_user or WEB_USER
             else:
                 self.activity += 1
                 self._expire_user()
+                if not self.user and self.require_user():
+                    self.store.log_action("anzahl abgelehnt (nicht angemeldet)", code)
+                    return 403, {"error": "Nicht angemeldet – bitte zuerst Benutzer-Ausweis scannen",
+                                 "need_user": True}
                 user = self.user["name"] if self.user else None
-            cur = self.store.qty_of(code)
-            if cur is None:
-                return 404, {"error": "Artikel ist nicht (mehr) auf der Liste"}
+                if self.user:   # wie ein Scan: Anmeldung verlängern
+                    self.user["expires"] = time.time() + self.user_timeout_s()
             new = max(1, min(QTY_MAX, cur + delta if delta is not None else qty))
             self.store.set_qty(code, new, user)
         return 200, {"ok": True, "qty": new}
